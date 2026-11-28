@@ -1,9 +1,6 @@
-use std::{collections::HashSet, future::Future, path::PathBuf};
+use std::{collections::HashSet, path::PathBuf};
 
-use elemental_core::auth::{
-    accounts::{Account, AccountId},
-    texture::SkinModel,
-};
+use elemental_core::auth::{accounts::AccountId, texture::SkinModel};
 use elemental_shared::{
     migrator::NoMigrator,
     persistor::{JsonFilePersistor, json_persistor},
@@ -13,6 +10,7 @@ use elemental_shared::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    account::AccountStore,
     error::{Error, Result},
     texture::{PNG_SIGNATURE, TextureHash, gc_content, is_valid_name, remove_if_present},
 };
@@ -109,27 +107,6 @@ pub struct SkinEntry {
     pub path: PathBuf,
 }
 
-/// A local skin bound to an account-facing model choice.
-pub struct LocalSkin<'a> {
-    store: &'a SkinStore,
-    skin_id: SkinId,
-    model: SkinModel,
-}
-
-pub trait AccountSkinExt {
-    /// Uploads `skin` to this account and remembers it as the account's selection.
-    fn skin(&self, skin: LocalSkin<'_>) -> impl Future<Output = Result<()>> + Send;
-}
-
-impl<A> AccountSkinExt for A
-where
-    A: Account + ?Sized,
-{
-    async fn skin(&self, skin: LocalSkin<'_>) -> Result<()> {
-        skin.store.upload(self, skin.skin_id, skin.model).await
-    }
-}
-
 /// Stores skin PNG files locally by SHA-256 content hash and tracks
 /// per-account selections.
 pub struct SkinStore {
@@ -149,15 +126,6 @@ impl SkinStore {
         let store = Self { scope, index };
         store.gc().await?;
         Ok(store)
-    }
-
-    /// Builds an account-facing skin handle without touching the filesystem.
-    pub fn skin(&self, skin_id: SkinId, model: SkinModel) -> LocalSkin<'_> {
-        LocalSkin {
-            store: self,
-            skin_id,
-            model,
-        }
     }
 
     /// Imports PNG bytes into the local library.
@@ -323,13 +291,17 @@ impl SkinStore {
         Ok((asset, path))
     }
 
-    async fn upload<A>(&self, account: &A, skin_id: SkinId, model: SkinModel) -> Result<()>
-    where
-        A: Account + ?Sized,
-    {
+    /// Uploads a locally stored skin to `account_id` and records it as selected.
+    pub async fn upload(
+        &self,
+        accounts: &AccountStore,
+        account_id: AccountId,
+        skin_id: SkinId,
+        model: SkinModel,
+    ) -> Result<()> {
         let (_, path) = self.existing(skin_id).await?;
         let bytes = tokio::fs::read(&path).await?;
-        account.upload_skin(bytes, model).await?;
-        self.select(account.account_id(), skin_id, model).await
+        accounts.upload_skin(account_id, bytes, model).await?;
+        self.select(account_id, skin_id, model).await
     }
 }

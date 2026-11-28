@@ -108,6 +108,14 @@ pub enum Error {
     #[error("texture operation '{operation}' is not supported for this account")]
     TextureUnsupported { operation: &'static str },
 
+    #[error(
+        "account type does not match provider '{expected_authorizer}' (found '{actual_authorizer}')"
+    )]
+    AccountTypeMismatch {
+        expected_authorizer: &'static str,
+        actual_authorizer: String,
+    },
+
     #[cfg(feature = "microsoft-auth")]
     #[error("send texture request for '{operation}' failed")]
     TextureRequest {

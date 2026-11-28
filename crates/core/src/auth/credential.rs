@@ -13,6 +13,10 @@ pub struct Credential {
     pub xuid: Option<String>,
     pub client_id: Option<String>,
     /// Yggdrasil API root for authlib-injector.
+    ///
+    /// Kept as an explicit field for now since authlib-injector is the only
+    /// external auth protocol supported; can be generalized into a typed auth
+    /// protocol extension if additional external protocols are added later.
     #[cfg(feature = "yggdrasil-auth")]
     pub auth_server: Option<String>,
 }

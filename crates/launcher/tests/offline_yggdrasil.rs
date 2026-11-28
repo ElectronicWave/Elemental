@@ -16,21 +16,16 @@ async fn offline_yggdrasil_account_survives_restart_without_base_url() {
     let scope = Scope::Directory(root.clone());
     let store = AccountStore::open(scope.clone()).await.unwrap();
 
-    let authorizer = YggdrasilAuthorizer {
-        base_url: None,
-        username: "TestPlayer".to_owned(),
-        password: String::new(),
-        client_token: None,
-    };
+    let authorizer = YggdrasilAuthorizer::offline("TestPlayer");
     let account = store.sign_in(&authorizer).await.unwrap();
     let account_id = account.account_id();
-    let expected_uuid = account.credential().await.unwrap().uuid;
+    let expected_uuid = account.credential().uuid;
 
     assert_eq!(account.authorizer_id(), YGGDRASIL_AUTHORIZER_ID);
 
     let reopened = AccountStore::open(scope).await.unwrap();
     let account = reopened.account(account_id).await.unwrap();
-    let credential = account.credential().await.unwrap();
+    let credential = account.credential();
 
     assert_eq!(account.authorizer_id(), YGGDRASIL_AUTHORIZER_ID);
     assert_eq!(credential.username, "TestPlayer");

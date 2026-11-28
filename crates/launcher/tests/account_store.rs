@@ -21,9 +21,10 @@ async fn account_store_persists_selects_and_removes_offline_account() {
         .await
         .unwrap();
     let account_id = account.account_id();
-    let expected_uuid = account.credential().await.unwrap().uuid;
+    let expected_uuid = account.credential().uuid;
 
     assert_eq!(account.display_name(), "TestPlayer");
+    assert!(!store.supports_textures(account_id).await.unwrap());
     assert_eq!(store.list().await.unwrap().len(), 1);
     assert!(store.selected().await.unwrap().is_none());
 
@@ -34,7 +35,7 @@ async fn account_store_persists_selects_and_removes_offline_account() {
     assert_eq!(selected.account_id(), account_id);
 
     let account = reopened.account(account_id).await.unwrap();
-    let credential = account.credential().await.unwrap();
+    let credential = account.credential();
     assert_eq!(credential.username, "TestPlayer");
     assert_eq!(credential.uuid, expected_uuid);
     assert_eq!(credential.kind, CredentialKind::Legacy);

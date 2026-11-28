@@ -92,7 +92,7 @@ pub fn seed_local_vanilla_instance(root: &Path, name: &str) -> PathBuf {
 
 pub async fn test_credential() -> Credential {
     let account = OfflineAccount::new("Player".to_owned());
-    account.credential().await.unwrap()
+    account.credential()
 }
 
 pub fn build_launcher(root: &Path, java_home: &Path) -> Launcher {

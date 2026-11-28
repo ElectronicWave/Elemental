@@ -25,7 +25,7 @@ tls-aws-lc = ["reqwest?/rustls", "nidhogg?/tls-aws-lc"]
 tls-rustls-no-provider = ["reqwest?/rustls-no-provider", "nidhogg?/tls-rustls-no-provider"]
 tls-native = ["reqwest?/native-tls", "nidhogg?/tls-native"]
 tls-native-vendored = ["reqwest?/native-tls-vendored", "nidhogg?/tls-native-vendored"]
-yggdrasil-auth = ["dep:nidhogg"]
+yggdrasil-auth = ["dep:nidhogg", "http"]
 offline-server = ["yggdrasil-auth", "nidhogg/server"]
 
 [dependencies]
@@ -44,7 +44,7 @@ serde = { workspace = true }
 serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
-tracing = "0.1.44"
+tracing = { workspace = true }
 uuid = { workspace = true, features = ["serde", "v4", "v5"] }
 
 [target.'cfg(windows)'.dependencies]

@@ -4,6 +4,7 @@ pub mod credential;
 pub mod error;
 #[cfg(feature = "microsoft-auth")]
 mod microsoft_protocol;
+pub mod providers;
 pub mod texture;
 
 pub use error::{Error, Result};

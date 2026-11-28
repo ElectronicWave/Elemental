@@ -30,6 +30,10 @@ pub mod prelude {
                 offline::{OFFLINE_AUTHORIZER_ID, OfflineAuthorizer},
             },
             credential::{Credential, CredentialKind},
+            providers::{
+                AccountProvider, TextureProvider, TypedAccountProvider, TypedTextureProvider,
+                offline::OfflineAccountProvider,
+            },
             texture::{Cape, ProfileTextures, Skin, SkinModel, TextureType},
         },
         launcher::command::LaunchCommand,
@@ -56,12 +60,14 @@ pub mod prelude {
     pub use crate::core::auth::{
         accounts::microsoft::MicrosoftAccount,
         authorizers::microsoft::{MICROSOFT_AUTHORIZER_ID, MicrosoftAuthorizer},
+        providers::microsoft::MicrosoftAccountProvider,
     };
 
     #[cfg(feature = "yggdrasil-auth")]
     pub use crate::core::auth::{
-        accounts::yggdrasil::{Meta, YggdrasilAccount, YggdrasilProfile},
+        accounts::yggdrasil::{Links, Meta, ServerMeta, YggdrasilAccount, YggdrasilProfile},
         authorizers::yggdrasil::{YGGDRASIL_AUTHORIZER_ID, YggdrasilAuthorizer},
+        providers::yggdrasil::YggdrasilAccountProvider,
     };
 
     #[cfg(feature = "driver")]
@@ -102,5 +108,10 @@ pub mod prelude {
         DriverSpec, Instance, LaunchOptions, LaunchResolution, LaunchedInstance, Launcher,
         LauncherBuilder, PrepareStage, PreparedInstance, PreparedInstanceInfo,
         PreparedInstanceMetadata, QuickPlayOptions, RuntimeOptions,
+    };
+    #[cfg(all(feature = "launcher", feature = "yggdrasil-auth"))]
+    pub use crate::launcher::{
+        DEFAULT_YGGDRASIL_SITE_METADATA_TTL, YggdrasilSiteId, YggdrasilSiteIndex,
+        YggdrasilSiteMetadata,
     };
 }

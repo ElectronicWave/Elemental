@@ -1,10 +1,8 @@
-use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::auth::accounts::{Account, AccountId};
 use crate::auth::credential::{Credential, CredentialKind};
-use crate::auth::error::Result;
 
 pub const OFFLINE_AUTHORIZER_ID: &str = "offline";
 
@@ -26,7 +24,6 @@ impl OfflineAccount {
     }
 }
 
-#[async_trait]
 impl Account for OfflineAccount {
     fn account_id(&self) -> AccountId {
         self.account_id
@@ -40,8 +37,8 @@ impl Account for OfflineAccount {
         &self.username
     }
 
-    async fn credential(&self) -> Result<Credential> {
-        Ok(Credential {
+    fn credential(&self) -> Credential {
+        Credential {
             username: self.username.clone(),
             uuid: self.uuid.clone(),
             access_token: String::new(),
@@ -50,11 +47,7 @@ impl Account for OfflineAccount {
             client_id: None,
             #[cfg(feature = "yggdrasil-auth")]
             auth_server: None,
-        })
-    }
-
-    async fn refresh(&self) -> Result<Box<dyn Account>> {
-        Ok(Box::new(self.clone()))
+        }
     }
 }
 

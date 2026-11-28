@@ -5,6 +5,8 @@ use crate::auth::accounts::yggdrasil::{
 };
 use crate::auth::authorizers::Authorizer;
 use crate::auth::error::{Error, Result};
+use crate::auth::providers::yggdrasil::nidhogg_client;
+use crate::http::SwappableClient;
 use nidhogg::{client::Nidhogg, request::authenticate::Authenticate};
 
 pub struct YggdrasilAuthorizer {
@@ -12,19 +14,51 @@ pub struct YggdrasilAuthorizer {
     pub username: String,
     pub password: String,
     pub client_token: Option<String>,
+    http_client: Option<SwappableClient>,
 }
 
 impl YggdrasilAuthorizer {
+    pub fn new(
+        base_url: impl Into<String>,
+        username: impl Into<String>,
+        password: impl Into<String>,
+    ) -> Self {
+        Self {
+            base_url: Some(base_url.into()),
+            username: username.into(),
+            password: password.into(),
+            client_token: None,
+            http_client: None,
+        }
+    }
+
+    pub fn offline(username: impl Into<String>) -> Self {
+        Self {
+            base_url: None,
+            username: username.into(),
+            password: String::new(),
+            client_token: None,
+            http_client: None,
+        }
+    }
+
+    pub fn with_client_token(mut self, client_token: impl Into<String>) -> Self {
+        self.client_token = Some(client_token.into());
+        self
+    }
+
+    /// Configures the [`SwappableClient`] used for Yggdrasil authentication requests.
+    pub fn with_http_client(mut self, http_client: SwappableClient) -> Self {
+        self.http_client = Some(http_client);
+        self
+    }
+
     fn client(&self) -> Result<Nidhogg> {
         let base_url = self
             .base_url
             .as_deref()
             .ok_or(Error::YggdrasilBaseUrlMissing)?;
-        Self::client_for(base_url)
-    }
-
-    fn client_for(base_url: &str) -> Result<Nidhogg> {
-        Nidhogg::new(base_url.trim_end_matches('/')).map_err(|source| Error::Yggdrasil { source })
+        nidhogg_client(base_url, self.http_client.as_ref())
     }
 
     pub async fn authenticate(&self) -> Result<YggdrasilAccount> {
@@ -62,14 +96,6 @@ impl YggdrasilAuthorizer {
             client_token: response.client_token,
             selected_profile: YggdrasilProfile::from(selected_profile),
         })
-    }
-
-    pub async fn refresh_account(account: &YggdrasilAccount) -> Result<YggdrasilAccount> {
-        account.refresh_account().await
-    }
-
-    pub async fn refresh(&self, account: &YggdrasilAccount) -> Result<YggdrasilAccount> {
-        Self::refresh_account(account).await
     }
 }
 

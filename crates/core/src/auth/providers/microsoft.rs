@@ -2,7 +2,7 @@ use async_trait::async_trait;
 
 use crate::auth::accounts::microsoft::{MICROSOFT_AUTHORIZER_ID, MicrosoftAccount};
 use crate::auth::error::Result;
-use crate::auth::microsoft_protocol::{
+use crate::auth::protocol::microsoft::{
     delete_skin, minecraft_profile, profile_textures, refresh_microsoft_session, select_cape,
     upload_skin,
 };

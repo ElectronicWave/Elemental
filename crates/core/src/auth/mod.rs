@@ -2,8 +2,7 @@ pub mod accounts;
 pub mod authorizers;
 pub mod credential;
 pub mod error;
-#[cfg(feature = "microsoft-auth")]
-mod microsoft_protocol;
+pub mod protocol;
 pub mod providers;
 pub mod texture;
 

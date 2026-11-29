@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::auth::accounts::{Account, AccountId};
 use crate::auth::credential::{Credential, CredentialKind};
-use crate::auth::microsoft_protocol::{ExchangedMinecraftSession, unix_now};
+use crate::auth::protocol::microsoft::{ExchangedMinecraftSession, unix_now};
 
 const REFRESH_SKEW_SECONDS: u64 = 300;
 

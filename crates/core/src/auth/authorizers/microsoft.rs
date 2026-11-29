@@ -2,7 +2,9 @@ pub use crate::auth::accounts::microsoft::MICROSOFT_AUTHORIZER_ID;
 use crate::auth::accounts::microsoft::MicrosoftAccount;
 use crate::auth::authorizers::Authorizer;
 use crate::auth::error::{Error, Result};
-use crate::auth::microsoft_protocol::{exchange_microsoft_token, map_http_client_error, token_url};
+use crate::auth::protocol::microsoft::{
+    exchange_microsoft_token, map_http_client_error, token_url,
+};
 use crate::http::SwappableClient;
 use oauth2::basic::BasicClient;
 use oauth2::{

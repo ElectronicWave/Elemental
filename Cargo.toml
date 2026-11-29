@@ -29,7 +29,7 @@ erased-serde = "0.4.11"
 futures = "0.3.34"
 hex = "0.4.3"
 jiff = { version = "1.0.0", features = ["serde"] }
-nidhogg = { version = "0.3.1", default-features = false }
+nidhogg = { version = "0.3.2", default-features = false }
 reqwest = { version = "0.13.1", default-features = false, features = [
     "stream",
     "http2",
@@ -53,6 +53,7 @@ tokio = { version = "1.54.1", features = [
     "time",
 ] }
 toml = "1.0.0"
+tracing = "0.1.44"
 uuid = "1.19.0"
 
 # https://github.com/microsoft/edit/blob/main/Cargo.toml

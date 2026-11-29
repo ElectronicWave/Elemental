@@ -18,6 +18,10 @@ mod spec;
 mod texture;
 
 pub use account::{AccountIndex, AccountListing, AccountRef, AccountRegistry, AccountStore};
+#[cfg(feature = "yggdrasil-auth")]
+pub use account::{
+    DEFAULT_YGGDRASIL_SITE_METADATA_TTL, YggdrasilSiteId, YggdrasilSiteIndex, YggdrasilSiteMetadata,
+};
 pub use addon::{AddonRegistry, AddonSpec};
 pub use builder::LauncherBuilder;
 pub use cape::{CapeAsset, CapeEntry, CapeId, CapeStore, SelectedCape};
@@ -53,5 +57,5 @@ pub use result::{
     InspectReport, Instance, InstanceInspectionFailure, LaunchedInstance, PreparedInstance,
     PreparedInstanceInfo, PreparedInstanceMetadata, RemoveInstanceOutcome,
 };
-pub use skin::{AccountSkinExt, LocalSkin, SelectedSkin, SkinAsset, SkinEntry, SkinId, SkinStore};
+pub use skin::{SelectedSkin, SkinAsset, SkinEntry, SkinId, SkinStore};
 pub use spec::DriverSpec;

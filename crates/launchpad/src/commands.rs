@@ -42,7 +42,7 @@ async fn run_launch(config: LaunchpadConfig) -> Result<()> {
     }
     .authorize()
     .await?;
-    let credential = account.credential().await?;
+    let credential = account.credential();
     let command = launcher
         .build_launch_command(&prepared, &credential, &config.runtime, &config.options)
         .await?;

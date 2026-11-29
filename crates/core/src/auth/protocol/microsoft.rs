@@ -12,7 +12,7 @@ use serde::Deserialize;
 
 use crate::auth::error::{Error, Result, XuidDecodeError};
 use crate::auth::texture::{Cape, ProfileTextures, Skin, SkinModel, TextureType};
-use crate::http::{HttpClientConfig, HttpClientError};
+use crate::http::{HttpClientError, SwappableClient};
 
 const MSA_TOKEN_URL: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
 const MINECRAFT_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
@@ -64,19 +64,6 @@ pub(crate) fn map_http_client_error(error: HttpClientError) -> Error {
     }
 }
 
-fn default_api_client() -> Result<Client> {
-    HttpClientConfig::default()
-        .build()
-        .map_err(map_http_client_error)
-}
-
-fn default_oauth_client() -> Result<ReqwestClient> {
-    let reqwest_client = HttpClientConfig::default()
-        .build_no_redirect()
-        .map_err(map_http_client_error)?;
-    Ok(ReqwestClient::from(reqwest_client))
-}
-
 pub(crate) fn token_url() -> Result<TokenUrl> {
     TokenUrl::new(MSA_TOKEN_URL.to_owned()).map_err(|source| Error::Endpoint {
         endpoint: "token",
@@ -85,11 +72,12 @@ pub(crate) fn token_url() -> Result<TokenUrl> {
 }
 
 pub(crate) async fn refresh_microsoft_session(
+    http_client: &SwappableClient,
     client_id: &str,
     existing_refresh_token: &str,
     existing_xuid: Option<String>,
 ) -> Result<ExchangedMinecraftSession> {
-    let reqwest_client = default_oauth_client()?;
+    let reqwest_client = ReqwestClient::from(http_client.no_redirect_client());
     let client = refresh_client(client_id)?;
     let token = client
         .exchange_refresh_token(&RefreshToken::new(existing_refresh_token.to_owned()))
@@ -102,7 +90,7 @@ pub(crate) async fn refresh_microsoft_session(
         .unwrap_or_else(|| existing_refresh_token.to_owned());
 
     exchange_microsoft_token(
-        default_api_client()?,
+        http_client.client(),
         token.access_token().secret(),
         refresh_token,
         existing_xuid,
@@ -147,8 +135,11 @@ pub(crate) async fn exchange_microsoft_token(
     })
 }
 
-pub(crate) async fn minecraft_profile(access_token: &str) -> Result<MinecraftProfileResponse> {
-    let client = default_api_client()?;
+pub(crate) async fn minecraft_profile(
+    http_client: &SwappableClient,
+    access_token: &str,
+) -> Result<MinecraftProfileResponse> {
+    let client = http_client.client();
     minecraft_profile_with_client(&client, access_token).await
 }
 
@@ -170,6 +161,7 @@ async fn minecraft_profile_with_client(
 }
 
 pub(crate) async fn upload_skin(
+    http_client: &SwappableClient,
     access_token: &str,
     image: Vec<u8>,
     model: SkinModel,
@@ -187,7 +179,8 @@ pub(crate) async fn upload_skin(
         })?;
     let form = Form::new().text("variant", variant).part("file", file);
     send_texture_request(
-        default_api_client()?
+        http_client
+            .client()
             .post(MINECRAFT_SKIN_UPLOAD_URL)
             .bearer_auth(access_token)
             .multipart(form),
@@ -196,9 +189,10 @@ pub(crate) async fn upload_skin(
     .await
 }
 
-pub(crate) async fn delete_skin(access_token: &str) -> Result<()> {
+pub(crate) async fn delete_skin(http_client: &SwappableClient, access_token: &str) -> Result<()> {
     send_texture_request(
-        default_api_client()?
+        http_client
+            .client()
             .delete(MINECRAFT_ACTIVE_SKIN_URL)
             .bearer_auth(access_token),
         "delete skin",
@@ -206,8 +200,12 @@ pub(crate) async fn delete_skin(access_token: &str) -> Result<()> {
     .await
 }
 
-pub(crate) async fn select_cape(access_token: &str, cape_id: Option<String>) -> Result<()> {
-    let client = default_api_client()?;
+pub(crate) async fn select_cape(
+    http_client: &SwappableClient,
+    access_token: &str,
+    cape_id: Option<String>,
+) -> Result<()> {
+    let client = http_client.client();
     let request = match cape_id {
         Some(cape_id) => client
             .put(MINECRAFT_ACTIVE_CAPE_URL)

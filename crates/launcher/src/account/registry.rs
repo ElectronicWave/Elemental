@@ -1,68 +1,110 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 #[cfg(feature = "microsoft-auth")]
-use elemental_core::auth::{
-    accounts::microsoft::MicrosoftAccount, authorizers::microsoft::MICROSOFT_AUTHORIZER_ID,
-};
-use elemental_core::auth::{
-    accounts::{Account, offline::OfflineAccount},
-    authorizers::offline::OFFLINE_AUTHORIZER_ID,
-};
-use serde::{Serialize, de::DeserializeOwned};
-
+use elemental_core::auth::providers::microsoft::MicrosoftAccountProvider;
 #[cfg(feature = "yggdrasil-auth")]
-use elemental_core::auth::{
-    accounts::yggdrasil::YggdrasilAccount, authorizers::yggdrasil::YGGDRASIL_AUTHORIZER_ID,
+use elemental_core::auth::providers::yggdrasil::YggdrasilAccountProvider;
+use elemental_core::{
+    auth::{
+        accounts::Account,
+        providers::{
+            AccountProvider, TextureProvider, TypedAccountProvider, TypedTextureProvider,
+            offline::OfflineAccountProvider,
+        },
+    },
+    http::SwappableClient,
 };
+use serde::Serialize;
 
-pub(super) type AccountDecoder =
-    fn(&str) -> std::result::Result<Box<dyn Account>, serde_json::Error>;
+#[derive(Clone)]
+struct RegisteredProvider {
+    account: Arc<dyn AccountProvider>,
+    textures: Option<Arc<dyn TextureProvider>>,
+}
 
-/// Maps stable authorizer IDs to the account types they persist.
+/// Maps stable authorizer IDs to the account providers they own.
 #[derive(Clone)]
 pub struct AccountRegistry {
-    decoders: HashMap<&'static str, AccountDecoder>,
+    providers: HashMap<&'static str, RegisteredProvider>,
 }
 
 impl AccountRegistry {
-    pub fn new() -> Self {
-        let registry = Self::empty().with::<OfflineAccount>(OFFLINE_AUTHORIZER_ID);
+    pub fn new(http_client: SwappableClient) -> Self {
+        let registry = Self::empty().with(OfflineAccountProvider);
         #[cfg(feature = "microsoft-auth")]
-        let registry = registry.with::<MicrosoftAccount>(MICROSOFT_AUTHORIZER_ID);
+        let registry = registry.with_textures(MicrosoftAccountProvider::new(http_client.clone()));
         #[cfg(feature = "yggdrasil-auth")]
-        let registry = registry.with::<YggdrasilAccount>(YGGDRASIL_AUTHORIZER_ID);
+        let registry = registry.with_textures(YggdrasilAccountProvider::new(http_client));
+        #[cfg(not(any(feature = "microsoft-auth", feature = "yggdrasil-auth")))]
+        let _ = http_client;
         registry
     }
 
     pub fn empty() -> Self {
         Self {
-            decoders: HashMap::new(),
+            providers: HashMap::new(),
         }
     }
 
-    pub fn with<A>(mut self, authorizer_id: &'static str) -> Self
+    pub fn with<P>(mut self, provider: P) -> Self
     where
-        A: Account + DeserializeOwned + 'static,
+        P: TypedAccountProvider + 'static,
     {
-        self.register::<A>(authorizer_id);
+        self.register(provider);
         self
     }
 
-    pub fn register<A>(&mut self, authorizer_id: &'static str)
+    pub fn register<P>(&mut self, provider: P)
     where
-        A: Account + DeserializeOwned + 'static,
+        P: TypedAccountProvider + 'static,
     {
-        self.decoders.insert(authorizer_id, decode_account::<A>);
+        let id = TypedAccountProvider::authorizer_id(&provider);
+        self.providers.insert(
+            id,
+            RegisteredProvider {
+                account: Arc::new(provider),
+                textures: None,
+            },
+        );
     }
 
-    pub(super) fn decoder(&self, authorizer: &str) -> Option<AccountDecoder> {
-        self.decoders.get(authorizer).copied()
+    pub fn with_textures<P>(mut self, provider: P) -> Self
+    where
+        P: TypedTextureProvider + 'static,
+    {
+        self.register_with_textures(provider);
+        self
+    }
+
+    pub fn register_with_textures<P>(&mut self, provider: P)
+    where
+        P: TypedTextureProvider + 'static,
+    {
+        let id = TypedAccountProvider::authorizer_id(&provider);
+        let provider = Arc::new(provider);
+        self.providers.insert(
+            id,
+            RegisteredProvider {
+                account: Arc::clone(&provider) as Arc<dyn AccountProvider>,
+                textures: Some(provider as Arc<dyn TextureProvider>),
+            },
+        );
+    }
+
+    pub(super) fn provider(&self, authorizer: &str) -> Option<&Arc<dyn AccountProvider>> {
+        self.providers.get(authorizer).map(|entry| &entry.account)
+    }
+
+    pub(super) fn texture_provider(&self, authorizer: &str) -> Option<&Arc<dyn TextureProvider>> {
+        self.providers
+            .get(authorizer)
+            .and_then(|entry| entry.textures.as_ref())
     }
 }
 
 impl Default for AccountRegistry {
     fn default() -> Self {
-        Self::new()
+        Self::new(SwappableClient::default())
     }
 }
 
@@ -81,11 +123,4 @@ pub(super) fn encode_account(
     account: &dyn Account,
 ) -> std::result::Result<String, serde_json::Error> {
     serde_json::to_string(&SerializableAccount(account))
-}
-
-fn decode_account<A>(data: &str) -> std::result::Result<Box<dyn Account>, serde_json::Error>
-where
-    A: Account + DeserializeOwned + 'static,
-{
-    serde_json::from_str::<A>(data).map(|account| Box::new(account) as Box<dyn Account>)
 }

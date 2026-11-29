@@ -9,6 +9,9 @@ use nidhogg::{
     },
 };
 
+use reqwest::Url;
+use serde::{Deserialize, Serialize};
+
 use crate::auth::accounts::yggdrasil::{
     YGGDRASIL_AUTHORIZER_ID, YggdrasilAccount, YggdrasilProfile, preferred_language, user_id,
 };
@@ -18,6 +21,44 @@ use crate::auth::texture::{
     Cape, ProfileTextures, Skin, SkinModel, TextureType as AccountTextureType,
 };
 use crate::http::SwappableClient;
+
+/// Canonical Yggdrasil API root normalized to lowercase scheme/host, without
+/// default ports, query/fragment components, or trailing slashes.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct YggdrasilSiteId(String);
+
+impl YggdrasilSiteId {
+    pub fn new(base_url: &str) -> Option<Self> {
+        let trimmed = base_url.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let mut parsed = match Url::parse(trimmed) {
+            Ok(url) => url,
+            Err(_) if !trimmed.contains("://") => Url::parse(&format!("https://{trimmed}")).ok()?,
+            Err(_) => return None,
+        };
+        if !matches!(parsed.scheme(), "http" | "https")
+            || !parsed.has_host()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+        {
+            return None;
+        }
+        parsed.set_query(None);
+        parsed.set_fragment(None);
+        let trimmed_path = parsed.path().trim_end_matches('/').to_owned();
+        parsed.set_path(&trimmed_path);
+
+        let normalized = parsed.as_str().trim_end_matches('/');
+        (!normalized.is_empty()).then(|| Self(normalized.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct YggdrasilAccountProvider {
@@ -176,7 +217,11 @@ pub(crate) fn nidhogg_client(
     base_url: &str,
     http_client: Option<&SwappableClient>,
 ) -> Result<Nidhogg> {
-    let normalized = base_url.trim().trim_end_matches('/');
+    let site = YggdrasilSiteId::new(base_url);
+    let normalized = site
+        .as_ref()
+        .map(YggdrasilSiteId::as_str)
+        .unwrap_or_else(|| base_url.trim().trim_end_matches('/'));
     match http_client {
         Some(client) => Ok(Nidhogg::with_client(normalized, client.client())),
         None => Nidhogg::new(normalized).map_err(|source| Error::Yggdrasil { source }),

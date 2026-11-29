@@ -249,6 +249,37 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<MockServerState>) {
     }
 }
 
+#[test]
+fn yggdrasil_site_id_normalizes_urls() {
+    assert_eq!(
+        YggdrasilSiteId::new("  HTTPS://LittleSkin.CN:443/api/yggdrasil///?x=1#frag  ")
+            .unwrap()
+            .as_str(),
+        "https://littleskin.cn/api/yggdrasil"
+    );
+    assert_eq!(
+        YggdrasilSiteId::new("littleskin.cn/api/yggdrasil/")
+            .unwrap()
+            .as_str(),
+        "https://littleskin.cn/api/yggdrasil"
+    );
+    assert_eq!(
+        YggdrasilSiteId::new("HTTP://127.0.0.1:80/")
+            .unwrap()
+            .as_str(),
+        "http://127.0.0.1"
+    );
+    assert_eq!(
+        YggdrasilSiteId::new("http://127.0.0.1:8080/")
+            .unwrap()
+            .as_str(),
+        "http://127.0.0.1:8080"
+    );
+    assert!(YggdrasilSiteId::new("   ").is_none());
+    assert!(YggdrasilSiteId::new("ftp://example.com").is_none());
+    assert!(YggdrasilSiteId::new("mailto:user@example.com").is_none());
+}
+
 #[tokio::test]
 async fn sign_in_persists_shared_site_metadata_and_reads_offline() {
     let server = MockYggdrasilServer::start("LittleSkin").await;
@@ -267,12 +298,14 @@ async fn sign_in_persists_shared_site_metadata_and_reads_offline() {
         ))
         .await
         .unwrap();
+    let noisy_url = server.base_url.replacen("http://", "HTTP://", 1) + "///?ignored=1#frag";
+    let first_same_user = store
+        .sign_in(&YggdrasilAuthorizer::new(noisy_url.clone(), "Alice", "pw"))
+        .await
+        .unwrap();
+    assert_eq!(first_same_user.account_id(), first.account_id());
     let second = store
-        .sign_in(&YggdrasilAuthorizer::new(
-            server.base_url.clone(),
-            "Bob",
-            "pw",
-        ))
+        .sign_in(&YggdrasilAuthorizer::new(noisy_url, "Bob", "pw"))
         .await
         .unwrap();
 

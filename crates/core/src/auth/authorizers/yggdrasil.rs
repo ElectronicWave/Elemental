@@ -5,7 +5,7 @@ use crate::auth::accounts::yggdrasil::{
 };
 use crate::auth::authorizers::Authorizer;
 use crate::auth::error::{Error, Result};
-use crate::auth::providers::yggdrasil::nidhogg_client;
+use crate::auth::providers::yggdrasil::{YggdrasilSiteId, nidhogg_client};
 use crate::http::SwappableClient;
 use nidhogg::{client::Nidhogg, request::authenticate::Authenticate};
 
@@ -65,7 +65,11 @@ impl YggdrasilAuthorizer {
         let Some(base_url) = self.base_url.as_deref() else {
             return Ok(YggdrasilAccount::offline(self.username.clone()));
         };
-        let base_url = normalized_base_url(base_url);
+        let canonical_site = YggdrasilSiteId::new(base_url);
+        let base_url = canonical_site
+            .as_ref()
+            .map(YggdrasilSiteId::as_str)
+            .unwrap_or_else(|| base_url.trim().trim_end_matches('/'));
         let response = self
             .client()?
             .authenticate(&Authenticate::new(
@@ -97,10 +101,6 @@ impl YggdrasilAuthorizer {
             selected_profile: YggdrasilProfile::from(selected_profile),
         })
     }
-}
-
-fn normalized_base_url(base_url: &str) -> &str {
-    base_url.trim_end_matches('/')
 }
 
 fn account_id(base_url: &str, profile_id: &str) -> AccountId {

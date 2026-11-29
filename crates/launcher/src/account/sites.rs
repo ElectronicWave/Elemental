@@ -4,6 +4,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+pub use elemental_core::auth::providers::yggdrasil::YggdrasilSiteId;
 use elemental_core::{
     auth::{
         accounts::{AccountId, yggdrasil::Meta},
@@ -25,22 +26,6 @@ use crate::error::Result;
 pub const DEFAULT_YGGDRASIL_SITE_METADATA_TTL: Duration = Duration::from_secs(60 * 60 * 24);
 
 const YGGDRASIL_SITE_INDEX_VERSION: usize = 1;
-
-/// Canonical Yggdrasil API root (trimmed whitespace and trailing `/`).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct YggdrasilSiteId(String);
-
-impl YggdrasilSiteId {
-    pub fn new(base_url: &str) -> Option<Self> {
-        let normalized = base_url.trim().trim_end_matches('/');
-        (!normalized.is_empty()).then(|| Self(normalized.to_owned()))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct YggdrasilSiteMetadata {

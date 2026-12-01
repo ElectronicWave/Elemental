@@ -27,6 +27,14 @@ export interface WorkspaceCrate {
   readonly readmeUrl: string;
 }
 
+export interface BuiltinAddon {
+  readonly id: string;
+  readonly name: string;
+  readonly feature: string;
+  readonly patchModes: string;
+  readonly summary: string;
+}
+
 export interface CargoFeature {
   readonly id: string;
   readonly category: 'module' | 'forwarded' | 'tls';
@@ -101,20 +109,51 @@ export const DRIVER_FAMILIES: readonly DriverFamily[] = [
   },
   {
     id: 'legacy',
-    name: 'Profiled Legacy',
-    familyLabel: 'version_json · legacy',
-    drivers: ['Rift', 'LiteLoader'],
-    sampleGameVersion: '1.12.2',
-    sampleLoaderVersion: '1.12.2-SNAPSHOT',
+    name: 'Rift Legacy',
+    familyLabel: 'version_json · rift',
+    drivers: ['Rift'],
+    sampleGameVersion: '1.13.2',
+    sampleLoaderVersion: '1.0.4-106',
     javaMajor: 8,
-    summary: 'Dedicated catalog and manifest adapters for classic tweak-class and profiled loaders.',
-    cliCommand: 'cargo run -p launchpad -- liteloader 1.12.2 1.12.2-SNAPSHOT',
-    rustSpec: 'DriverSpec::from_descriptor(LITELOADER_DRIVER, "1.12.2".into(), Some("1.12.2-SNAPSHOT".into()))?',
+    summary: 'Classic Rift tweak-class loading through the profiled version_json family.',
+    cliCommand: 'cargo run -p launchpad -- rift 1.13.2 1.0.4-106',
+    rustSpec: 'DriverSpec::from_descriptor(RIFT_DRIVER, "1.13.2".into(), Some("1.0.4-106".into()))?',
     pipelineNotes: {
-      metadata: 'Resolve legacy manifest tweak classes and parent version JSON',
-      download: 'Download snapshot/release loader artifacts and legacy assets',
-      launch: 'Build legacy tweakClass arguments with Java 8 runtime resolution',
+      metadata: 'Resolve Rift manifest tweak classes and parent version JSON',
+      download: 'Download Rift loader artifacts and legacy assets',
+      launch: 'Build tweakClass arguments with Java 8 runtime resolution',
     },
+  },
+];
+
+export const BUILTIN_ADDONS: readonly BuiltinAddon[] = [
+  {
+    id: 'liteloader',
+    name: 'LiteLoader',
+    feature: 'addon-liteloader',
+    patchModes: 'Virtual + Physical',
+    summary: 'Legacy tweaker patches with catalog queries, external inspection, and library downloads.',
+  },
+  {
+    id: 'authlib-injector',
+    name: 'authlib-injector',
+    feature: 'yggdrasil-auth',
+    patchModes: 'Virtual',
+    summary: 'Injects the authlib agent and caches versioned JARs for Yggdrasil authentication.',
+  },
+  {
+    id: 'custom-patch',
+    name: 'Custom Patch',
+    feature: 'addon',
+    patchModes: 'Virtual + Physical',
+    summary: 'Wraps any declarative metadata patch with an optional host-driver allowlist.',
+  },
+  {
+    id: 'jvm-agent',
+    name: 'JVM Agent',
+    feature: 'addon',
+    patchModes: 'Virtual',
+    summary: 'Reusable javaagent injection with extra JVM arguments and launch-time hooks.',
   },
 ];
 
@@ -146,11 +185,21 @@ export const WORKSPACE_CRATES: readonly WorkspaceCrate[] = [
     modulePath: 'elemental::driver',
     feature: 'driver',
     layer: 'domain',
-    purpose: 'Distribution catalogs, Send + Sync Driver trait, version_json/installer families, and 11 built-in drivers.',
+    purpose: 'Distribution catalogs, Send + Sync Driver trait, version_json/installer families, and built-in loaders.',
     readmeUrl: 'https://github.com/ElectronicWave/Elemental/blob/main/crates/driver/README.md',
   },
   {
     atomicNumber: '04',
+    symbol: 'Ad',
+    name: 'elemental-addon',
+    modulePath: 'elemental::addon',
+    feature: 'addon',
+    layer: 'domain',
+    purpose: 'Host-aware addon registry with LiteLoader, authlib-injector, metadata patches, and JVM agent injection.',
+    readmeUrl: 'https://docs.rs/elemental-addon',
+  },
+  {
+    atomicNumber: '05',
     symbol: 'Cr',
     name: 'elemental-core',
     modulePath: 'elemental::core',
@@ -160,7 +209,7 @@ export const WORKSPACE_CRATES: readonly WorkspaceCrate[] = [
     readmeUrl: 'https://github.com/ElectronicWave/Elemental/blob/main/crates/core/README.md',
   },
   {
-    atomicNumber: '05',
+    atomicNumber: '06',
     symbol: 'In',
     name: 'elemental-infra',
     modulePath: 'elemental::infra',
@@ -170,7 +219,7 @@ export const WORKSPACE_CRATES: readonly WorkspaceCrate[] = [
     readmeUrl: 'https://github.com/ElectronicWave/Elemental/blob/main/crates/infra/README.md',
   },
   {
-    atomicNumber: '06',
+    atomicNumber: '07',
     symbol: 'Sh',
     name: 'elemental-shared',
     modulePath: 'elemental::shared',
@@ -180,7 +229,7 @@ export const WORKSPACE_CRATES: readonly WorkspaceCrate[] = [
     readmeUrl: 'https://github.com/ElectronicWave/Elemental/blob/main/crates/shared/README.md',
   },
   {
-    atomicNumber: '07',
+    atomicNumber: '08',
     symbol: 'Ob',
     name: 'elemental-object',
     modulePath: 'elemental::object',
@@ -190,7 +239,7 @@ export const WORKSPACE_CRATES: readonly WorkspaceCrate[] = [
     readmeUrl: 'https://github.com/ElectronicWave/Elemental/blob/main/crates/object/README.md',
   },
   {
-    atomicNumber: '08',
+    atomicNumber: '09',
     symbol: 'Sc',
     name: 'elemental-schema',
     modulePath: 'elemental::schema',
@@ -200,7 +249,7 @@ export const WORKSPACE_CRATES: readonly WorkspaceCrate[] = [
     readmeUrl: 'https://github.com/ElectronicWave/Elemental/blob/main/crates/schema/README.md',
   },
   {
-    atomicNumber: '09',
+    atomicNumber: '10',
     symbol: 'Lp',
     name: 'launchpad',
     modulePath: null,
@@ -214,6 +263,7 @@ export const WORKSPACE_CRATES: readonly WorkspaceCrate[] = [
 export const CARGO_FEATURES: readonly CargoFeature[] = [
   { id: 'launcher', category: 'module', description: 'High-level launcher facade & instance lifecycle', defaultEnabled: true },
   { id: 'driver', category: 'module', description: 'Loader catalogs, families, and built-in drivers', defaultEnabled: false },
+  { id: 'addon', category: 'module', description: 'Composable addon registry, patch modes, and built-ins', defaultEnabled: false },
   { id: 'core', category: 'module', description: 'Storage, runtime discovery, auth, launch primitives', defaultEnabled: false },
   { id: 'infra', category: 'module', description: 'Download sessions, hardlink cache, JAR tools', defaultEnabled: false },
   { id: 'shared', category: 'module', description: 'Versioned persistence and migrations', defaultEnabled: false },
@@ -223,6 +273,7 @@ export const CARGO_FEATURES: readonly CargoFeature[] = [
   { id: 'shared-json', category: 'forwarded', description: 'JSON file persistor (enables shared)', implies: ['shared'], defaultEnabled: false },
   { id: 'shared-toml', category: 'forwarded', description: 'TOML file persistor (enables shared)', implies: ['shared'], defaultEnabled: false },
   { id: 'object-notify', category: 'forwarded', description: 'Async notifications for object pools (enables object)', implies: ['object'], defaultEnabled: false },
+  { id: 'addon-liteloader', category: 'forwarded', description: 'Built-in LiteLoader addon (enables addon)', implies: ['addon'], defaultEnabled: false },
   { id: 'yggdrasil-auth', category: 'forwarded', description: 'Yggdrasil + authlib-injector launch injection', implies: ['core', 'launcher'], defaultEnabled: false },
   { id: 'offline-server', category: 'forwarded', description: 'Local offline Yggdrasil server for development', implies: ['yggdrasil-auth'], defaultEnabled: false },
 

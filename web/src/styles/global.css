@@ -72,7 +72,6 @@
     0 24px 64px rgba(0, 0, 0, 0.6),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --code-active-bg: rgba(255, 255, 255, 0.045);
-  --code-progress-bg: rgba(255, 255, 255, 0.06);
   --code-ln: #484848;
   --code-ln-active: #888888;
 
@@ -148,7 +147,6 @@
     0 20px 50px rgba(9, 9, 11, 0.08),
     inset 0 1px 0 rgba(255, 255, 255, 0.8);
   --code-active-bg: rgba(9, 9, 11, 0.04);
-  --code-progress-bg: rgba(9, 9, 11, 0.08);
   --code-ln: #a1a1aa;
   --code-ln-active: #52525b;
 }

@@ -27,7 +27,8 @@ Rust applications.
 - **End-to-end lifecycle**: catalog, inspect, prepare/install, load, build a
   launch command, and launch.
 - **Loader-aware design**: dedicated flows for Vanilla, Fabric-like,
-  installer-driven, and profiled legacy distributions.
+  installer-driven, and profiled legacy distributions, with composable addons
+  for LiteLoader, authlib-injector, metadata patches, and JVM agents.
 - **Typed storage and layouts**: game roots, instances, libraries, assets, and
   version artifacts resolve through `Storage` and `Layout`.
 - **Runtime and authentication**: discover or select a local Java runtime, and
@@ -46,11 +47,27 @@ Rust applications.
 | Vanilla | Vanilla | Catalog, inspect, install, reload, launch |
 | Fabric ecosystem | Fabric, Legacy Fabric, Babric, Quilt | Catalog, inspect, install, reload, launch |
 | Installer-driven | Forge, NeoForge, CleanroomMC, Outlands | Catalog, inspect, install, reload, launch |
-| Profiled legacy | Rift, LiteLoader | Catalog, inspect, install, reload, launch |
+| Profiled legacy | Rift | Catalog, inspect, install, reload, launch |
 
 These are implementation claims, not stability guarantees. Compatibility
 regressions and missing coverage are tracked in the
 [issue tracker](https://github.com/ElectronicWave/Elemental/issues).
+
+## Addons
+
+Addons layer on top of a host driver without changing the driver that owns the
+instance. Each addon can use virtual (`vpatch`) or physical (`patch`) metadata
+patches where supported.
+
+| Addon | ID | Feature | Patch modes |
+| --- | --- | --- | --- |
+| LiteLoader | `liteloader` | `addon-liteloader` | Virtual + Physical |
+| authlib-injector | `authlib-injector` | `yggdrasil-auth` | Virtual |
+| Custom metadata patch | custom | `addon` | Virtual + Physical |
+| JVM agent | custom | `addon` | Virtual |
+
+See [Using Addons](docs/cookbook/addons.md) for catalog queries, persistent
+installation, launch-scoped overlays, and patch-mode behavior.
 
 ## Requirements
 
@@ -207,6 +224,7 @@ authentication, launcher, downloader, persistence, object, and schema changes.
 | [`elemental-kit`](https://github.com/ElectronicWave/Elemental/blob/main/README.md#the-elemental-kit-facade) | Re-export facade for the library crates |
 | [`elemental-core`](https://github.com/ElectronicWave/Elemental/blob/main/crates/core/README.md) | Storage, runtime discovery, authentication, and launch primitives |
 | [`elemental-driver`](https://github.com/ElectronicWave/Elemental/blob/main/crates/driver/README.md) | Distribution catalogs, families, and loader-specific logic |
+| [`elemental-addon`](https://docs.rs/elemental-addon) | Addon registry, patch modes, and built-in addons |
 | [`elemental-launcher`](https://github.com/ElectronicWave/Elemental/blob/main/crates/launcher/README.md) | High-level launcher facade and instance lifecycle |
 | [`elemental-infra`](https://github.com/ElectronicWave/Elemental/blob/main/crates/infra/README.md) | Download planning, materialization, and archive utilities |
 | [`elemental-shared`](https://github.com/ElectronicWave/Elemental/blob/main/crates/shared/README.md) | Version-aware persistence and migrations |
@@ -224,6 +242,7 @@ reusable infrastructure together.
 | --- | --- | --- |
 | `elemental::core` | `elemental-core` | `core` |
 | `elemental::driver` | `elemental-driver` | `driver` |
+| `elemental::addon` | `elemental-addon` | `addon` |
 | `elemental::launcher` | `elemental-launcher` | `launcher` |
 | `elemental::infra` | `elemental-infra` | `infra` |
 | `elemental::object` | `elemental-object` | `object` |

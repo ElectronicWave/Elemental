@@ -1,10 +1,16 @@
 # Documents
 
-just public them in website
+These documents are published on the documentation site.
+
+## tutorial
+
+step-by-step guides for getting started with Elemental.
 
 ## cookbook
 
-see how to use this crate from 0 to 1.
+practical recipes for building launcher features from 0 to 1, including
+composable addons such as LiteLoader, authlib-injector, metadata patches, and
+JVM agents.
 
 ## architecture
 

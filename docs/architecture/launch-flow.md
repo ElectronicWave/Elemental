@@ -2,7 +2,7 @@
 title: Launch Flow
 description: How Elemental prepares and launches a Minecraft instance from launchpad to the spawned JVM process.
 create-date: 2026-11-10
-updated-date: 2026-11-24
+updated-date: 2026-12-01
 ---
 
 # Launch Flow
@@ -154,7 +154,6 @@ fn inspect_drivers(&self) -> Result<Vec<Box<dyn Driver<L, VL>>>> {
         LEGACY_FABRIC_DRIVER,
         BABRIC_DRIVER,
         QUILT_DRIVER,
-        LITELOADER_DRIVER,
         RIFT_DRIVER,
         FORGE_DRIVER,
         CLEANROOM_DRIVER,
@@ -168,6 +167,9 @@ fn inspect_drivers(&self) -> Result<Vec<Box<dyn Driver<L, VL>>>> {
     .collect()
 }
 ```
+
+LiteLoader is not a driver. It is registered as an addon and layered onto a
+Vanilla or Forge instance through the addon registry.
 
 For an explicit launch, `driver.prepare` resolves the concrete driver from the
 `DriverSpec` and delegates to the version JSON driver:

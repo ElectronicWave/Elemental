@@ -4,7 +4,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import VoxelLatticeCanvas from '../components/VoxelLatticeCanvas.astro';
 import HeroCodeShowcase from '../components/HeroCodeShowcase.astro';
 import CargoBuilder from '../components/CargoBuilder.astro';
-import { DRIVER_FAMILIES, SDK_META, WORKSPACE_CRATES } from '../data/sdk';
+import { BUILTIN_ADDONS, DRIVER_FAMILIES, SDK_META, WORKSPACE_CRATES } from '../data/sdk';
 import { sortDocs } from '../lib/docs';
 import { highlightShellBlock, highlightShellLine } from '../lib/highlight';
 import { withBase } from '../lib/paths';
@@ -25,6 +25,7 @@ const launchpadSetupRaw = `git clone https://github.com/ElectronicWave/Elemental
 cargo run -p launchpad`;
 
 const launchpadSetupHtml = highlightShellBlock(launchpadSetupRaw);
+const driverCount = DRIVER_FAMILIES.reduce((count, family) => count + family.drivers.length, 0);
 ---
 
 <BaseLayout title={SDK_META.name} activeNav="home">
@@ -66,19 +67,19 @@ const launchpadSetupHtml = highlightShellBlock(launchpadSetupRaw);
         <dl class="mt-3 grid grid-cols-2 gap-4 border-t border-border-subtle pt-6 md:grid-cols-4">
           <div class="flex flex-col-reverse gap-1">
             <dt class="text-xs text-fg-muted">Built-in drivers</dt>
-            <dd class="tabular m-0 font-mono text-[17px] font-medium whitespace-nowrap text-fg">11</dd>
+            <dd class="tabular m-0 font-mono text-[17px] font-medium whitespace-nowrap text-fg">{driverCount}</dd>
+          </div>
+          <div class="flex flex-col-reverse gap-1">
+            <dt class="text-xs text-fg-muted">Built-in addons</dt>
+            <dd class="tabular m-0 font-mono text-[17px] font-medium whitespace-nowrap text-fg">{BUILTIN_ADDONS.length}</dd>
           </div>
           <div class="flex flex-col-reverse gap-1">
             <dt class="text-xs text-fg-muted">Workspace crates</dt>
-            <dd class="tabular m-0 font-mono text-[17px] font-medium whitespace-nowrap text-fg">9</dd>
+            <dd class="tabular m-0 font-mono text-[17px] font-medium whitespace-nowrap text-fg">{WORKSPACE_CRATES.length}</dd>
           </div>
           <div class="flex flex-col-reverse gap-1">
             <dt class="text-xs text-fg-muted">Auth providers</dt>
             <dd class="tabular m-0 font-mono text-[17px] font-medium whitespace-nowrap text-fg">3</dd>
-          </div>
-          <div class="flex flex-col-reverse gap-1">
-            <dt class="text-xs text-fg-muted">Async futures</dt>
-            <dd class="tabular m-0 font-mono text-[17px] font-medium whitespace-nowrap text-fg">Send + Sync</dd>
           </div>
         </dl>
       </div>
@@ -117,8 +118,9 @@ const launchpadSetupHtml = highlightShellBlock(launchpadSetupRaw);
         </h2>
         <p class="m-0 text-[15px] leading-[1.65] text-fg-secondary [&_code]:rounded [&_code]:border [&_code]:border-border-subtle [&_code]:bg-surface [&_code]:px-1.5 [&_code]:py-px [&_code]:text-[13.5px] [&_code]:text-fg">
           <code>launchpad</code> is our reference CLI built directly on <code>elemental-kit</code>.
-          Run it with no arguments to open the interactive setup wizard, or pass any of the 11 supported
-          drivers below to prepare and launch directly from your terminal.
+          Run it with no arguments to open the interactive setup wizard, or pass any of the {driverCount}
+          supported drivers below to prepare and launch directly from your terminal. LiteLoader and other
+          extras compose on top as addons.
         </p>
       </div>
 
@@ -177,6 +179,31 @@ const launchpadSetupHtml = highlightShellBlock(launchpadSetupRaw);
             </div>
           </article>
         ))}
+      </div>
+
+      <div class="corner-frame mt-5 flex flex-col gap-5 p-6 lg:flex-row lg:items-center lg:justify-between">
+        <div class="flex max-w-[760px] flex-col gap-2.5">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <span class="section-index">ADDON LAYER</span>
+            <span class="rounded border border-border-default bg-void px-2 py-0.5 font-mono text-[11px] text-fg-muted">
+              {BUILTIN_ADDONS.length} built-ins
+            </span>
+          </div>
+          <h3 class="m-0 text-lg font-medium text-fg">Drivers own the instance. Addons compose on top.</h3>
+          <p class="m-0 text-sm leading-[1.65] text-fg-secondary [&_code]:text-[12.5px] [&_code]:text-fg">
+            LiteLoader now lives in the addon layer alongside authlib-injector, declarative metadata
+            patches, and JVM agents. Attach them with <code>AddonSpec</code> using virtual or physical
+            patch modes.
+          </p>
+          <div class="mt-1 flex flex-wrap gap-1.5 [&_code]:rounded [&_code]:border [&_code]:border-border-default [&_code]:bg-void [&_code]:px-2 [&_code]:py-[3px] [&_code]:text-[11.5px] [&_code]:text-fg">
+            {BUILTIN_ADDONS.map((addon) => (
+              <code title={addon.summary}>{addon.name}</code>
+            ))}
+          </div>
+        </div>
+        <a href={withBase('/docs/cookbook/addons/')} class="btn btn-secondary btn-sm shrink-0">
+          Read addon guide
+        </a>
       </div>
     </div>
   </section>

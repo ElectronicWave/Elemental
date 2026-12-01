@@ -145,7 +145,7 @@ impl GameVersionCatalog for InstallerMavenCatalog {
         let metadata = self.source.maven_metadata().await?;
         let mut seen = HashSet::new();
         let mut game_versions = Vec::new();
-        for version in metadata.versioning.versions.version {
+        for version in metadata.versioning.versions.version.into_iter().rev() {
             let Some((game_version, release)) = spec.parse_release(version) else {
                 continue;
             };
@@ -174,6 +174,7 @@ impl LoaderVersionCatalog for InstallerMavenCatalog {
             .versions
             .version
             .into_iter()
+            .rev()
             .filter_map(|version| spec.parse_release(version))
             .filter(|(_, release)| &release.game_version == game_version)
             .map(|(_, release)| release)

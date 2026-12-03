@@ -5,11 +5,13 @@ use elemental_core::storage::layout::Layout;
 use super::BaseRootLayout;
 use crate::families::version_json::VersionJsonRootResource;
 
-impl Layout for BaseRootLayout {
-    type Resource = VersionJsonRootResource;
-    type ExtendedResource = VersionJsonRootResource;
-
-    fn get_resource(&self, root: &Path, resource: Self::Resource) -> Option<PathBuf> {
+impl Layout<VersionJsonRootResource> for BaseRootLayout {
+    fn get_resource(
+        &self,
+        root: &Path,
+        _parent: Option<&Path>,
+        resource: VersionJsonRootResource,
+    ) -> Option<PathBuf> {
         let assets_root = root.join("assets");
         let asset_indexes_root = assets_root.join("indexes");
         let asset_objects_root = assets_root.join("objects");
@@ -49,13 +51,5 @@ impl Layout for BaseRootLayout {
 
     fn name(&self) -> &'static str {
         "BaseRoot"
-    }
-
-    fn get_extended_resource(
-        &self,
-        root: &Path,
-        resource: Self::ExtendedResource,
-    ) -> Option<PathBuf> {
-        self.get_resource(root, resource)
     }
 }

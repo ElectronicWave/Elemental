@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use elemental_core::storage::{Storage, layout::Layoutable};
+use elemental_core::storage::{Storage, StorageParent, layout::Layoutable};
 use elemental_infra::SafeRelativePath;
 use elemental_schema::mojang::piston::PistonMetaAssetIndexObjects;
 use tokio::fs::create_dir_all;
@@ -47,7 +47,7 @@ impl<L, PL, PP> VersionJsonAssetIndexStorageExt for Storage<L, Storage<PL, PP>>
 where
     L: VersionJsonInstanceLayout,
     PL: VersionJsonRootLayout,
-    PP: Send + Sync,
+    PP: StorageParent + Send + Sync,
 {
     async fn write_asset_index(
         &self,

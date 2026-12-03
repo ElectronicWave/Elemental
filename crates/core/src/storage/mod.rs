@@ -3,4 +3,4 @@ pub mod layout;
 pub mod store;
 
 pub use error::{Error, Result};
-pub use store::Storage;
+pub use store::{Storage, StorageParent};

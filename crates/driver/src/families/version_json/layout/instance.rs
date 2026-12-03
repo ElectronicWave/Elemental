@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use elemental_core::storage::layout::Layout;
 
-use super::BaseInstanceLayout;
+use super::{BaseInstanceLayout, UnisolatedInstanceLayout};
 use crate::families::version_json::{VersionJsonInstanceResource, platform::VersionJsonPlatform};
 
 /// Fallback natives directory names checked after the platform-specific directory.
@@ -11,11 +11,13 @@ use crate::families::version_json::{VersionJsonInstanceResource, platform::Versi
 /// `<instance>-natives`, which is derived from the instance name.
 const NATIVES_DIR_CANDIDATES: &[&str] = &["natives"];
 
-impl Layout for BaseInstanceLayout {
-    type Resource = VersionJsonInstanceResource;
-    type ExtendedResource = VersionJsonInstanceResource;
-
-    fn get_resource(&self, root: &Path, resource: Self::Resource) -> Option<PathBuf> {
+impl Layout<VersionJsonInstanceResource> for BaseInstanceLayout {
+    fn get_resource(
+        &self,
+        root: &Path,
+        _parent: Option<&Path>,
+        resource: VersionJsonInstanceResource,
+    ) -> Option<PathBuf> {
         match resource {
             VersionJsonInstanceResource::Metadata => {
                 let name = root.file_name()?.to_string_lossy().to_string();
@@ -39,12 +41,7 @@ impl Layout for BaseInstanceLayout {
                 }
                 Some(root.join(platform))
             }
-            VersionJsonInstanceResource::Logs => Some(root.join("logs")),
-            VersionJsonInstanceResource::Configs => Some(root.join("config")),
-            VersionJsonInstanceResource::ShaderPacks => Some(root.join("shaderpacks")),
-            VersionJsonInstanceResource::ResourcePacks => Some(root.join("resourcepacks")),
-            VersionJsonInstanceResource::Saves => Some(root.join("saves")),
-            VersionJsonInstanceResource::Mods => Some(root.join("mods")),
+            VersionJsonInstanceResource::GameDir => Some(root.to_path_buf()),
             VersionJsonInstanceResource::Elemental(Some(path)) => {
                 Some(root.join(".elemental").join(path.as_path()))
             }
@@ -55,12 +52,22 @@ impl Layout for BaseInstanceLayout {
     fn name(&self) -> &'static str {
         "BaseInstance"
     }
+}
 
-    fn get_extended_resource(
+impl Layout<VersionJsonInstanceResource> for UnisolatedInstanceLayout {
+    fn get_resource(
         &self,
         root: &Path,
-        resource: Self::ExtendedResource,
+        parent: Option<&Path>,
+        resource: VersionJsonInstanceResource,
     ) -> Option<PathBuf> {
-        self.get_resource(root, resource)
+        match resource {
+            VersionJsonInstanceResource::GameDir => parent.map(Path::to_path_buf),
+            other => BaseInstanceLayout.get_resource(root, parent, other),
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        "UnisolatedInstance"
     }
 }

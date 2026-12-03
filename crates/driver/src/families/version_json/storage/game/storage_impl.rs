@@ -38,7 +38,11 @@ where
     where
         VL: VersionJsonInstanceLayout,
     {
-        instance_ready(&instance_root(self, name)?, version_layout)
+        instance_ready(
+            &instance_root(self, name)?,
+            Some(&self.path),
+            version_layout,
+        )
     }
 
     fn instance<VL>(
@@ -52,7 +56,7 @@ where
     {
         let name = name.into();
         let root = instance_root(self, name.clone())?;
-        if !instance_ready(&root, &version_layout)? {
+        if !instance_ready(&root, Some(&self.path), &version_layout)? {
             return Err(Error::InstanceNotFound { name });
         }
         Ok(Storage::with_parent(root, self.clone(), version_layout))

@@ -80,7 +80,7 @@ impl VersionJsonLaunchBuilder {
             metadata.main_class.clone(),
             game_arguments,
         )
-        .with_cwd(paths.version_root))
+        .with_cwd(paths.game_directory))
     }
 
     fn apply_default_variables(
@@ -95,7 +95,7 @@ impl VersionJsonLaunchBuilder {
         }
 
         self.inner.version_name = version_name;
-        self.inner.game_directory = paths.version_root.to_string_lossy().to_string();
+        self.inner.game_directory = paths.game_directory.to_string_lossy().to_string();
         self.inner.assets_root = paths.assets_root.to_string_lossy().to_string();
         self.inner.assets_index_name = metadata.assets.clone();
         self.inner.auth_uuid = credential.uuid.clone();

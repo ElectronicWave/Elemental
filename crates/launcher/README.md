@@ -396,29 +396,32 @@ construction goes through `Launcher::builder()`.
 
 ### Custom layouts
 
-A layout only maps typed resources to paths; `storage_root` remains the game
-root. Implement `Layout` with `Resource = VersionJsonRootResource` or
-`Resource = VersionJsonInstanceResource`; the marker traits are implemented
-automatically. Delegating unknown resources to the base layout keeps the
-custom layout complete:
+A layout maps typed resources to paths; `storage_root` remains the game root.
+Implement `Layout<VersionJsonRootResource>` or
+`Layout<VersionJsonInstanceResource>`; the marker traits are implemented
+automatically. Delegating unknown resources to the base layout keeps the custom
+layout complete:
 
 ```rust
 use std::path::{Path, PathBuf};
 
 use elemental_core::storage::layout::Layout;
 use elemental_driver::families::version_json::{
-    BaseInstanceLayout, BaseRootLayout, VersionJsonInstanceResource, VersionJsonRootResource,
+    BaseInstanceLayout, BaseRootLayout, UnisolatedInstanceLayout, VersionJsonInstanceResource,
+    VersionJsonRootResource,
 };
 use elemental_launcher::Launcher;
 
 #[derive(Debug, Clone, Default)]
 struct SharedLibrariesRoot;
 
-impl Layout for SharedLibrariesRoot {
-    type Resource = VersionJsonRootResource;
-    type ExtendedResource = VersionJsonRootResource;
-
-    fn get_resource(&self, root: &Path, resource: Self::Resource) -> Option<PathBuf> {
+impl Layout<VersionJsonRootResource> for SharedLibrariesRoot {
+    fn get_resource(
+        &self,
+        root: &Path,
+        parent: Option<&Path>,
+        resource: VersionJsonRootResource,
+    ) -> Option<PathBuf> {
         match resource {
             VersionJsonRootResource::Libraries(relative) => {
                 let libraries_root = root.join("shared").join("libraries");
@@ -427,16 +430,8 @@ impl Layout for SharedLibrariesRoot {
                     None => libraries_root,
                 })
             }
-            other => BaseRootLayout.get_resource(root, other),
+            other => BaseRootLayout.get_resource(root, parent, other),
         }
-    }
-
-    fn get_extended_resource(
-        &self,
-        root: &Path,
-        resource: Self::ExtendedResource,
-    ) -> Option<PathBuf> {
-        self.get_resource(root, resource)
     }
 
     fn name(&self) -> &'static str {
@@ -444,106 +439,78 @@ impl Layout for SharedLibrariesRoot {
     }
 }
 
-#[derive(Debug, Clone, Default)]
-struct FlatInstanceLayout;
-
-impl Layout for ExtendedInstanceLayout {
-    type Resource = VersionJsonInstanceResource;
-    type ExtendedResource = VersionJsonInstanceResource;
-
-    fn get_resource(&self, root: &Path, resource: Self::Resource) -> Option<PathBuf> {
-        match resource {
-            VersionJsonInstanceResource::Jar => Some(root.join("client.jar")),
-            other => BaseInstanceLayout.get_resource(root, other),
-        }
-    }
-
-    fn get_extended_resource(
-        &self,
-        root: &Path,
-        resource: Self::ExtendedResource,
-    ) -> Option<PathBuf> {
-        self.get_resource(root, resource)
-    }
-
-    fn name(&self) -> &'static str {
-        "FlatInstanceLayout"
-    }
-}
-
-let launcher = Launcher::builder()
+// Non-isolated (vanilla default: --gameDir points to .minecraft):
+let unisolated_launcher = Launcher::builder()
     .storage_root(".minecraft")
     .root_layout(SharedLibrariesRoot)
-    .instance_layout(FlatInstanceLayout)
+    .instance_layout(UnisolatedInstanceLayout)
     .build();
 ```
 
-Root layouts receive the game root; instance layouts receive the instance
-directory. Custom instance layouts must be `Clone + Send`, and both layouts
-must be `Clone` because the launcher clones them into scoped storage views.
+Root layouts receive `(game_root, None)`. Instance layouts receive
+`(version_root, Some(game_root))`, so `VersionJsonInstanceResource::GameDir` can
+resolve to `version_root` (isolated), `parent` (non-isolated), a subdirectory
+such as `version_root.join(".minecraft")`, or a custom directory.
 
-### Extending resources
+### Extending resources for your host launcher
 
-`VersionJsonRootResource` and `VersionJsonInstanceResource` are closed enums:
-the launcher and drivers match them to locate metadata, libraries, assets, and
-natives. Hosts cannot add variants to them.
-
-Use `Layout::ExtendedResource` for resources that only your application
-consumes. Wrap the standard resource in your own enum and delegate through
-`get_resource()`:
+Because `Layout<R>` is parameterized by resource type, a single host layout can
+implement both `Layout<VersionJsonInstanceResource>` and `Layout<HostResource>`:
 
 ```rust
-#[derive(Debug, Clone, Default)]
-struct ExtendedInstanceLayout;
+use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum CustomInstanceResource {
-    Standard(VersionJsonInstanceResource),
+use elemental_core::storage::layout::{Layout, Layoutable};
+use elemental_driver::families::version_json::{
+    BaseInstanceLayout, VersionJsonInstanceResource,
+};
+
+#[derive(Debug, Clone, Default)]
+struct HostInstanceLayout;
+
+#[derive(Debug, Clone, Copy)]
+enum HostResource {
     Screenshots,
+    Mods,
+    Icon,
 }
 
-impl Layout for FlatInstanceLayout {
-    type Resource = VersionJsonInstanceResource;
-    type ExtendedResource = CustomInstanceResource;
-
-    fn get_resource(&self, root: &Path, resource: Self::Resource) -> Option<PathBuf> {
-        match resource {
-            VersionJsonInstanceResource::Jar => Some(root.join("client.jar")),
-            other => BaseInstanceLayout.get_resource(root, other),
-        }
-    }
-
-    fn get_extended_resource(
+impl Layout<VersionJsonInstanceResource> for HostInstanceLayout {
+    fn get_resource(
         &self,
         root: &Path,
-        resource: Self::ExtendedResource,
+        parent: Option<&Path>,
+        resource: VersionJsonInstanceResource,
     ) -> Option<PathBuf> {
         match resource {
-            CustomInstanceResource::Standard(resource) => self.get_resource(root, resource),
-            CustomInstanceResource::Screenshots => Some(root.join("screenshots")),
+            VersionJsonInstanceResource::GameDir => parent.map(Path::to_path_buf),
+            other => BaseInstanceLayout.get_resource(root, parent, other),
         }
     }
+}
 
-    fn name(&self) -> &'static str {
-        "ExtendedInstanceLayout"
+impl Layout<HostResource> for HostInstanceLayout {
+    fn get_resource(
+        &self,
+        root: &Path,
+        parent: Option<&Path>,
+        resource: HostResource,
+    ) -> Option<PathBuf> {
+        let game_dir = self.get_resource(root, parent, VersionJsonInstanceResource::GameDir)?;
+        match resource {
+            HostResource::Screenshots => Some(game_dir.join("screenshots")),
+            HostResource::Mods => Some(game_dir.join("mods")),
+            HostResource::Icon => Some(root.join(".host/icon.png")),
+        }
     }
 }
-```
 
-When the launcher uses this layout, read extended resources through
-`Layoutable`:
-
-```rust
-use elemental_core::storage::layout::Layoutable;
-
+// Rebind a prepared instance view to read host-specific resources:
 let screenshots = prepared
     .version()
-    .try_get_extended_resource(CustomInstanceResource::Screenshots)?;
+    .with_layout(HostInstanceLayout)
+    .try_get_resource(HostResource::Screenshots)?;
 ```
-
-If a resource must participate in installation or launch, it cannot be added
-from the host; it belongs in the driver's resource enum and its installation
-or launch logic.
 
 Runtime discovery is a launcher dependency rather than a process-wide setting.
 Pass providers explicitly when the host needs its own set:

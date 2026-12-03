@@ -16,11 +16,6 @@ pub enum VersionJsonInstanceResource {
     Metadata,
     Jar,
     Natives,
-    Logs,
-    Configs,
-    ShaderPacks,
-    ResourcePacks,
-    Saves,
-    Mods,
+    GameDir,
     Elemental(Option<SafeRelativePath>),
 }

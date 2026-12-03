@@ -29,14 +29,18 @@ where
     Ok(storage.try_get_resource(VersionJsonRootResource::Versions(None))?)
 }
 
-pub(super) fn instance_ready<VL>(root: &Path, version_layout: &VL) -> Result<bool>
+pub(super) fn instance_ready<VL>(
+    root: &Path,
+    parent: Option<&Path>,
+    version_layout: &VL,
+) -> Result<bool>
 where
     VL: VersionJsonInstanceLayout,
 {
     Ok(version_layout
-        .try_get_resource(root, VersionJsonInstanceResource::Metadata)?
+        .try_get_resource(root, parent, VersionJsonInstanceResource::Metadata)?
         .exists()
         && version_layout
-            .try_get_resource(root, VersionJsonInstanceResource::Jar)?
+            .try_get_resource(root, parent, VersionJsonInstanceResource::Jar)?
             .exists())
 }

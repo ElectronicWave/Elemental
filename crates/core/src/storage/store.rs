@@ -7,14 +7,30 @@ use crate::storage::{
     layout::{Layout, Layoutable},
 };
 
+pub trait StorageParent {
+    fn parent_path(&self) -> Option<&Path>;
+}
+
+impl StorageParent for () {
+    fn parent_path(&self) -> Option<&Path> {
+        None
+    }
+}
+
+impl<PL, PP> StorageParent for Storage<PL, PP> {
+    fn parent_path(&self) -> Option<&Path> {
+        Some(&self.path)
+    }
+}
+
 #[derive(Debug, Clone)]
-pub struct Storage<L: Layout, P = ()> {
+pub struct Storage<L, P = ()> {
     pub path: PathBuf,
     pub parent: P,
     pub layout: L,
 }
 
-impl<L: Layout> Storage<L> {
+impl<L> Storage<L> {
     pub fn new<P: AsRef<Path>>(path: P, layout: L) -> Self {
         Self {
             path: path.as_ref().to_path_buf(),
@@ -24,11 +40,22 @@ impl<L: Layout> Storage<L> {
     }
 }
 
-impl<L: Layout, P> Storage<L, P> {
+impl<L, P> Storage<L, P> {
     pub fn with_parent(path: PathBuf, parent: P, layout: L) -> Self {
         Self {
             path,
             parent,
+            layout,
+        }
+    }
+
+    pub fn with_layout<NL>(&self, layout: NL) -> Storage<NL, P>
+    where
+        P: Clone,
+    {
+        Storage {
+            path: self.path.clone(),
+            parent: self.parent.clone(),
             layout,
         }
     }
@@ -61,36 +88,43 @@ impl<L: Layout, P> Storage<L, P> {
 
     pub fn scope<NL>(&self, relative: impl AsRef<Path>, layout: NL) -> Storage<NL, Self>
     where
-        NL: Layout,
         Self: Clone,
     {
         Storage::with_parent(self.path.join(relative), self.clone(), layout)
     }
 }
 
-impl<L: Layout, PL: Layout, PP> Storage<L, Storage<PL, PP>> {
+impl<L, PL, PP: StorageParent> Storage<L, Storage<PL, PP>> {
     pub fn parent_root_path(&self) -> &Path {
         &self.parent.path
     }
 
-    pub fn get_parent_resource(&self, resource: PL::Resource) -> Option<PathBuf> {
+    pub fn get_parent_resource<R>(&self, resource: R) -> Option<PathBuf>
+    where
+        PL: Layout<R>,
+    {
         self.parent.get_resource(resource)
     }
 
-    pub fn try_get_parent_resource(&self, resource: PL::Resource) -> Result<PathBuf>
+    pub fn try_get_parent_resource<R>(&self, resource: R) -> Result<PathBuf>
     where
-        PL::Resource: std::fmt::Debug,
+        PL: Layout<R>,
+        R: std::fmt::Debug,
     {
         self.parent.try_get_resource(resource)
     }
 }
 
-impl<L: Layout, P> Layoutable<L> for Storage<L, P> {
+impl<L, P: StorageParent> Layoutable<L> for Storage<L, P> {
     fn layout(&self) -> &L {
         &self.layout
     }
 
     fn root_path(&self) -> &Path {
         &self.path
+    }
+
+    fn parent_path(&self) -> Option<&Path> {
+        self.parent.parent_path()
     }
 }

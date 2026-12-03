@@ -76,7 +76,8 @@ pub mod prelude {
         driver::DriverDescriptor,
         families::version_json::{
             BaseInstanceLayout, BaseRootLayout, GameStorage, InstanceStorage, SharedInstanceLayout,
-            SharedRootLayout, VersionJsonInstanceLayout, VersionJsonRootLayout,
+            SharedRootLayout, UnisolatedInstanceLayout, VersionJsonInstanceLayout,
+            VersionJsonRootLayout,
         },
         loader_version::LoaderVersionId,
     };

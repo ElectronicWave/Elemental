@@ -12,7 +12,7 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub(super) struct LaunchPaths {
-    pub(super) version_root: PathBuf,
+    pub(super) game_directory: PathBuf,
     pub(super) assets_root: PathBuf,
     pub(super) libraries_root: PathBuf,
     pub(super) natives_directory: PathBuf,
@@ -21,7 +21,9 @@ pub(super) struct LaunchPaths {
 impl LaunchPaths {
     pub(super) fn resolve(version: &InstanceStorage) -> Result<Self> {
         Ok(Self {
-            version_root: resolve_absolute_path(version.path.clone())?,
+            game_directory: resolve_absolute_path(
+                version.try_get_resource(VersionJsonInstanceResource::GameDir)?,
+            )?,
             assets_root: resolve_absolute_path(
                 version.try_get_parent_resource(VersionJsonRootResource::Assets)?,
             )?,

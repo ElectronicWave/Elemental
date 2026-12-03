@@ -14,55 +14,27 @@ mod root;
 #[derive(Debug, Clone, Default)]
 pub struct BaseRootLayout;
 
+/// Default version-isolated instance layout (`GameDir = version_root`).
 #[derive(Debug, Clone, Default)]
 pub struct BaseInstanceLayout;
 
-pub trait VersionJsonRootLayout: Layout<Resource = VersionJsonRootResource> {}
+/// Non-isolated (vanilla default) instance layout (`GameDir = game_root`).
+///
+/// Version artifacts (`Metadata`, `Jar`, `Natives`, `Elemental`) remain under
+/// `<game_root>/versions/<id>`, while `GameDir` resolves to the parent game root.
+#[derive(Debug, Clone, Default)]
+pub struct UnisolatedInstanceLayout;
 
-pub trait VersionJsonInstanceLayout: Layout<Resource = VersionJsonInstanceResource> {}
+pub trait VersionJsonRootLayout: Layout<VersionJsonRootResource> {}
 
-impl<L> VersionJsonRootLayout for L where L: Layout<Resource = VersionJsonRootResource> {}
-impl<L> VersionJsonInstanceLayout for L where L: Layout<Resource = VersionJsonInstanceResource> {}
+pub trait VersionJsonInstanceLayout: Layout<VersionJsonInstanceResource> {}
 
-trait DynRootLayout: Send + Sync {
-    fn get_resource(&self, root: &Path, resource: VersionJsonRootResource) -> Option<PathBuf>;
-    fn name(&self) -> &'static str;
-}
-
-impl<L> DynRootLayout for L
-where
-    L: VersionJsonRootLayout,
-{
-    fn get_resource(&self, root: &Path, resource: VersionJsonRootResource) -> Option<PathBuf> {
-        Layout::get_resource(self, root, resource)
-    }
-
-    fn name(&self) -> &'static str {
-        Layout::name(self)
-    }
-}
-
-trait DynInstanceLayout: Send + Sync {
-    fn get_resource(&self, root: &Path, resource: VersionJsonInstanceResource) -> Option<PathBuf>;
-    fn name(&self) -> &'static str;
-}
-
-impl<VL> DynInstanceLayout for VL
-where
-    VL: VersionJsonInstanceLayout,
-{
-    fn get_resource(&self, root: &Path, resource: VersionJsonInstanceResource) -> Option<PathBuf> {
-        Layout::get_resource(self, root, resource)
-    }
-
-    fn name(&self) -> &'static str {
-        Layout::name(self)
-    }
-}
+impl<L> VersionJsonRootLayout for L where L: Layout<VersionJsonRootResource> {}
+impl<L> VersionJsonInstanceLayout for L where L: Layout<VersionJsonInstanceResource> {}
 
 /// Type-erased [`VersionJsonRootLayout`] shared across driver and launcher boundaries.
 #[derive(Clone)]
-pub struct SharedRootLayout(Arc<dyn DynRootLayout>);
+pub struct SharedRootLayout(Arc<dyn Layout<VersionJsonRootResource>>);
 
 impl SharedRootLayout {
     pub fn new<L>(layout: L) -> Self
@@ -87,20 +59,14 @@ impl fmt::Debug for SharedRootLayout {
     }
 }
 
-impl Layout for SharedRootLayout {
-    type Resource = VersionJsonRootResource;
-    type ExtendedResource = VersionJsonRootResource;
-
-    fn get_resource(&self, root: &Path, resource: Self::Resource) -> Option<PathBuf> {
-        self.0.get_resource(root, resource)
-    }
-
-    fn get_extended_resource(
+impl Layout<VersionJsonRootResource> for SharedRootLayout {
+    fn get_resource(
         &self,
         root: &Path,
-        resource: Self::ExtendedResource,
+        parent: Option<&Path>,
+        resource: VersionJsonRootResource,
     ) -> Option<PathBuf> {
-        self.0.get_resource(root, resource)
+        self.0.get_resource(root, parent, resource)
     }
 
     fn name(&self) -> &'static str {
@@ -110,7 +76,7 @@ impl Layout for SharedRootLayout {
 
 /// Type-erased [`VersionJsonInstanceLayout`] shared across driver and launcher boundaries.
 #[derive(Clone)]
-pub struct SharedInstanceLayout(Arc<dyn DynInstanceLayout>);
+pub struct SharedInstanceLayout(Arc<dyn Layout<VersionJsonInstanceResource>>);
 
 impl SharedInstanceLayout {
     pub fn new<VL>(layout: VL) -> Self
@@ -135,20 +101,14 @@ impl fmt::Debug for SharedInstanceLayout {
     }
 }
 
-impl Layout for SharedInstanceLayout {
-    type Resource = VersionJsonInstanceResource;
-    type ExtendedResource = VersionJsonInstanceResource;
-
-    fn get_resource(&self, root: &Path, resource: Self::Resource) -> Option<PathBuf> {
-        self.0.get_resource(root, resource)
-    }
-
-    fn get_extended_resource(
+impl Layout<VersionJsonInstanceResource> for SharedInstanceLayout {
+    fn get_resource(
         &self,
         root: &Path,
-        resource: Self::ExtendedResource,
+        parent: Option<&Path>,
+        resource: VersionJsonInstanceResource,
     ) -> Option<PathBuf> {
-        self.0.get_resource(root, resource)
+        self.0.get_resource(root, parent, resource)
     }
 
     fn name(&self) -> &'static str {

@@ -142,27 +142,17 @@ enum Resource {
     Libraries,
 }
 
-impl Layout for RootLayout {
-    type Resource = Resource;
-    type ExtendedResource = Resource;
-
+impl Layout<Resource> for RootLayout {
     fn get_resource(
         &self,
         root: &std::path::Path,
-        resource: Self::Resource,
+        _parent: Option<&std::path::Path>,
+        resource: Resource,
     ) -> Option<std::path::PathBuf> {
         Some(match resource {
             Resource::Logs => root.join("logs"),
             Resource::Libraries => root.join("libraries"),
         })
-    }
-
-    fn get_extended_resource(
-        &self,
-        root: &std::path::Path,
-        resource: Self::ExtendedResource,
-    ) -> Option<std::path::PathBuf> {
-        self.get_resource(root, resource)
     }
 
     fn name(&self) -> &'static str {

@@ -13,8 +13,8 @@ pub trait VersionJsonMetadataStorageExt {
 #[async_trait]
 impl<L, VL> VersionJsonMetadataStorageExt for Storage<VL, Storage<L>>
 where
-    L: elemental_core::storage::layout::Layout,
-    VL: elemental_core::storage::layout::Layout<Resource = VersionJsonInstanceResource>,
+    L: Send + Sync,
+    VL: elemental_core::storage::layout::Layout<VersionJsonInstanceResource>,
 {
     fn metadata(&self) -> Result<PistonMetaData> {
         let path = self.try_get_resource(VersionJsonInstanceResource::Metadata)?;

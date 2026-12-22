@@ -224,6 +224,9 @@ pub enum Error {
     )]
     ProcessorOutputsMissing { family_name: String },
 
+    #[error("no local Java runtime is available to run {family_name} installer processors")]
+    InstallerRuntimeNotFound { family_name: String },
+
     #[error("unknown {family_name} processor variable: {key}")]
     UnknownProcessorVariable { family_name: String, key: String },
 

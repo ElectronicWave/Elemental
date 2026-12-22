@@ -3,7 +3,10 @@ mod installer;
 mod profiled;
 
 use async_trait::async_trait;
-use elemental_core::{minecraft::MinecraftVersionId, runtime::RuntimeResolver};
+use elemental_core::{
+    minecraft::MinecraftVersionId,
+    runtime::{RuntimeResolver, distribution::Distribution},
+};
 use elemental_infra::downloader::DownloadSession;
 use elemental_schema::forge::ForgeInstallerProfile;
 
@@ -18,7 +21,7 @@ use crate::families::{
         VersionJsonDownloadStatus, VersionJsonRemoteResolver,
     },
 };
-use crate::launch::{RuntimeOptions, resolve_prepared_version_runtime};
+use crate::launch::RuntimeOptions;
 use crate::loader_version::LoaderVersionId;
 
 pub use crate::descriptors::DriverDescriptor;
@@ -141,8 +144,9 @@ pub trait Driver: Send + Sync {
         if let Some(installer) = &plan.installer
             && installer_has_client_processors(&installer.install_profile)
         {
-            let runtime = resolve_prepared_version_runtime(
-                &prepared,
+            let runtime = resolve_installer_runtime(
+                prepared.required_java_major_version(),
+                installer.family_name,
                 request.runtime_options,
                 request.runtime_resolver,
             )
@@ -185,5 +189,127 @@ pub trait Driver: Send + Sync {
             .await?;
         self.verify_prepared(instance, &prepared).await?;
         Ok(prepared)
+    }
+}
+
+async fn resolve_installer_runtime(
+    preferred_major_version: usize,
+    family_name: &str,
+    runtime_options: &RuntimeOptions,
+    runtime_resolver: &RuntimeResolver,
+) -> Result<Distribution> {
+    if let Some(distribution) = runtime_options.runtime_override.as_ref() {
+        if let Some(required_major_version) = runtime_options.runtime_major_version {
+            distribution
+                .require_compatible(required_major_version, runtime_options.runtime_validation)?;
+        }
+        return Ok(distribution.clone());
+    }
+
+    if let Some(required_major_version) = runtime_options.runtime_major_version {
+        return Ok(runtime_resolver.resolve(required_major_version).await?);
+    }
+
+    let distributions = runtime_resolver.distributions().await;
+    if let Some(runtime) = distributions
+        .iter()
+        .find(|runtime| runtime.matches_java_major_version(preferred_major_version))
+    {
+        return Ok(runtime.clone());
+    }
+
+    distributions
+        .into_iter()
+        .next()
+        .ok_or_else(|| Error::InstallerRuntimeNotFound {
+            family_name: family_name.to_owned(),
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, path::PathBuf, sync::Arc, time::SystemTime};
+
+    use async_trait::async_trait;
+    use elemental_core::runtime::provider::{RuntimeProvider, RuntimeProviderList};
+
+    use super::*;
+
+    struct TestRuntimeProvider {
+        roots: Vec<PathBuf>,
+    }
+
+    #[async_trait]
+    impl RuntimeProvider for TestRuntimeProvider {
+        async fn list(&self) -> Vec<PathBuf> {
+            self.roots.clone()
+        }
+
+        fn name(&self) -> &'static str {
+            "TestRuntime"
+        }
+    }
+
+    #[tokio::test]
+    async fn installer_runtime_prefers_game_java_then_uses_an_available_runtime() {
+        let root = test_root("preferred-runtime");
+        let java_17 = create_runtime(&root, 17);
+        let java_21 = create_runtime(&root, 21);
+        let resolver = runtime_resolver(vec![java_17, java_21]);
+        let options = RuntimeOptions::default();
+
+        let preferred = resolve_installer_runtime(17, "test", &options, &resolver)
+            .await
+            .expect("resolve preferred runtime");
+        assert_eq!(preferred.java_major_version(), Some(17));
+
+        let fallback = resolve_installer_runtime(25, "test", &options, &resolver)
+            .await
+            .expect("resolve fallback runtime");
+        assert_eq!(fallback.java_major_version(), Some(21));
+
+        fs::remove_dir_all(root).expect("remove test runtimes");
+    }
+
+    #[tokio::test]
+    async fn installer_runtime_accepts_an_explicit_override_for_another_game_version() {
+        let root = test_root("explicit-runtime");
+        let resolver = runtime_resolver(vec![create_runtime(&root, 21)]);
+        let distribution = resolver.resolve(21).await.expect("resolve Java 21");
+        let options = RuntimeOptions::default().set_runtime_override(distribution);
+
+        let runtime = resolve_installer_runtime(25, "test", &options, &resolver)
+            .await
+            .expect("use explicit installer runtime");
+        assert_eq!(runtime.java_major_version(), Some(21));
+
+        fs::remove_dir_all(root).expect("remove test runtime");
+    }
+
+    fn runtime_resolver(roots: Vec<PathBuf>) -> RuntimeResolver {
+        let providers: RuntimeProviderList = vec![Arc::new(TestRuntimeProvider { roots })];
+        RuntimeResolver::new(providers)
+    }
+
+    fn create_runtime(root: &std::path::Path, major: usize) -> PathBuf {
+        let path = root.join(format!("java-{major}"));
+        fs::create_dir_all(&path).expect("create test runtime");
+        fs::write(
+            path.join("release"),
+            format!("JAVA_VERSION=\"{major}.0.1\"\n"),
+        )
+        .expect("write test runtime release");
+        path
+    }
+
+    fn test_root(name: &str) -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("system clock is before the Unix epoch")
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "elemental-driver-{name}-{}-{nonce}",
+            std::process::id()
+        ))
     }
 }

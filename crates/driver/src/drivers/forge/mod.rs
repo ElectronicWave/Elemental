@@ -33,10 +33,11 @@ impl AsRef<str> for ForgeOrigin {
 }
 
 const FORGE_LIBRARIES: LibraryPrefixSet = LibraryPrefixSet::new(&["net.minecraftforge:fmlloader:"]);
+const FORGE_VERSION_LIBRARIES: LibraryPrefixSet = LibraryPrefixSet::new(&[]);
 const FORGE_IDENTITY: ProfiledDriverIdentity = ProfiledDriverIdentity::new(
     FORGE_DRIVER,
     FORGE_LIBRARIES,
-    FORGE_LIBRARIES,
+    FORGE_VERSION_LIBRARIES,
     ProfileIdPattern::new("-forge-"),
 );
 
@@ -86,4 +87,53 @@ fn forge_release(
         game_version.clone(),
         LoaderRelease::new(game_version, LoaderVersionId::from(loader_version)),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use elemental_schema::mojang::piston::PistonMetaData;
+
+    use super::*;
+
+    #[test]
+    fn ignores_game_prefixed_fmlloader_version_when_inspecting_forge_version() {
+        let metadata: PistonMetaData = serde_json::from_value(serde_json::json!({
+            "assetIndex": {
+                "id": "5",
+                "sha1": "",
+                "size": 0,
+                "totalSize": 0,
+                "url": "https://example.invalid/assets.json"
+            },
+            "assets": "5",
+            "complianceLevel": 1,
+            "downloads": {
+                "client": {
+                    "sha1": "",
+                    "size": 0,
+                    "url": "https://example.invalid/client.jar"
+                }
+            },
+            "id": "1.20.1-forge-47.4.32",
+            "inheritsFrom": "1.20.1",
+            "javaVersion": {
+                "component": "java-runtime-gamma",
+                "majorVersion": 17
+            },
+            "libraries": [
+                {"name": "net.minecraftforge:fmlloader:1.20.1-47.4.32"}
+            ],
+            "mainClass": "example.Main",
+            "minimumLauncherVersion": 21,
+            "type": "release",
+            "time": "2024-08-08T00:00:00Z",
+            "releaseTime": "2024-08-08T00:00:00Z"
+        }))
+        .expect("version metadata");
+
+        assert_eq!(
+            FORGE_IDENTITY.inspect_driver_version(&metadata).as_deref(),
+            Some("47.4.32")
+        );
+    }
 }

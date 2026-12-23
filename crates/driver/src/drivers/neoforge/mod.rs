@@ -38,10 +38,12 @@ const NEOFORGE_MARKERS: LibraryPrefixSet = LibraryPrefixSet::new(&[
     "net.neoforged:fmlloader:",
     "net.neoforged.fancymodloader:",
 ]);
+const NEOFORGE_VERSION_LIBRARIES: LibraryPrefixSet =
+    LibraryPrefixSet::new(&["net.neoforged:neoforge:", "net.neoforged:forge:"]);
 const NEOFORGE_IDENTITY: ProfiledDriverIdentity = ProfiledDriverIdentity::new(
     NEOFORGE_DRIVER,
     NEOFORGE_MARKERS,
-    NEOFORGE_MARKERS,
+    NEOFORGE_VERSION_LIBRARIES,
     ProfileIdPattern::loader_prefixed("neoforge-"),
 );
 
@@ -114,4 +116,56 @@ fn infer_neoforge_game_version(loader_version: &str) -> Option<MinecraftVersionI
     }
 
     Some(MinecraftVersion::legacy_release(1, major_number, minor_number).into_id())
+}
+
+#[cfg(test)]
+mod tests {
+    use elemental_schema::mojang::piston::PistonMetaData;
+
+    use super::*;
+
+    #[test]
+    fn ignores_fancymodloader_version_when_inspecting_neoforge_version() {
+        let metadata: PistonMetaData = serde_json::from_value(serde_json::json!({
+            "assetIndex": {
+                "id": "36",
+                "sha1": "",
+                "size": 0,
+                "totalSize": 0,
+                "url": "https://example.invalid/assets.json"
+            },
+            "assets": "36",
+            "complianceLevel": 1,
+            "downloads": {
+                "client": {
+                    "sha1": "",
+                    "size": 0,
+                    "url": "https://example.invalid/client.jar"
+                }
+            },
+            "id": "neoforge-26.4.0.34-beta",
+            "inheritsFrom": "26.4",
+            "javaVersion": {
+                "component": "java-runtime-epsilon",
+                "majorVersion": 25
+            },
+            "libraries": [
+                {"name": "net.neoforged.fancymodloader:earlydisplay:13.0.0"},
+                {"name": "net.neoforged.fancymodloader:loader:13.0.0"}
+            ],
+            "mainClass": "example.Main",
+            "minimumLauncherVersion": 21,
+            "type": "release",
+            "time": "2026-12-15T15:55:11.660344342",
+            "releaseTime": "2026-12-15T15:55:11.660344342"
+        }))
+        .expect("version metadata");
+
+        assert_eq!(
+            NEOFORGE_IDENTITY
+                .inspect_driver_version(&metadata)
+                .as_deref(),
+            Some("26.4.0.34-beta")
+        );
+    }
 }

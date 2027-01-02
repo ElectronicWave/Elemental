@@ -8,19 +8,6 @@ use elemental_driver::{
 
 use crate::error::{Error, Result};
 
-#[cfg(any(
-    feature = "driver-fabric",
-    feature = "driver-legacyfabric",
-    feature = "driver-babric"
-))]
-use elemental_driver::{
-    drivers::fabric::{
-        FabricCatalog,
-        source::{FabricEndpoints, FabricFlavor},
-    },
-    families::version_json::LoaderMetaSource,
-};
-
 trait LoaderCatalog: GameVersionCatalog + LoaderVersionCatalog {}
 
 impl<T> LoaderCatalog for T where T: GameVersionCatalog + LoaderVersionCatalog {}
@@ -66,21 +53,6 @@ impl DriverCatalog {
             game_versions: Arc::new(game_versions),
             loader_versions: None,
         }
-    }
-
-    #[cfg(any(
-        feature = "driver-fabric",
-        feature = "driver-legacyfabric",
-        feature = "driver-babric"
-    ))]
-    pub(crate) fn with_loader(
-        driver: DriverDescriptor,
-        flavor: FabricFlavor,
-        http_client: &elemental_core::http::SwappableClient,
-    ) -> Result<Self> {
-        let source = LoaderMetaSource::new(FabricEndpoints::for_flavor(flavor)?)
-            .with_http_client(http_client.clone());
-        Ok(Self::loader(driver, FabricCatalog::new(source)))
     }
 
     /// Builds a catalog that supplies both game and loader versions.

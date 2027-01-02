@@ -1,4 +1,4 @@
-use std::fmt::Debug;
+use std::{fmt::Debug, sync::Arc};
 
 use elemental_core::http::{RequestBuilderExt, SwappableClient};
 use elemental_schema::mojang::{
@@ -9,7 +9,7 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 
 use crate::{
     error::{Error, Result},
-    url::{Origin, OriginPolicy},
+    url::{Origin, OriginEndpoints, OriginPolicy},
 };
 
 const LAUNCHERMETA_ORIGIN: &str = "https://launchermeta.mojang.com";
@@ -232,47 +232,78 @@ pub trait VersionJsonRemoteResolver: Debug + Send + Sync + 'static {
     }
 }
 
-pub trait UpstreamUrlRewriter: Clone + Debug + Send + Sync + 'static {
+pub trait UpstreamUrlRewriter: Debug + Send + Sync + 'static {
     fn rewrite_upstream(&self, raw_url: &str) -> Result<String>;
 }
 
 #[derive(Debug, Clone)]
-pub struct VanillaFallbackRemoteResolver<E>
-where
-    E: UpstreamUrlRewriter,
-{
-    family_name: &'static str,
-    vanilla_endpoints: VanillaEndpoints,
-    family_endpoints: E,
+enum UpstreamFallback {
+    OriginPrefixes(OriginEndpoints),
+    KnownOrigins(OriginEndpoints),
+    Custom(Arc<dyn UpstreamUrlRewriter>),
 }
 
-impl<E> VanillaFallbackRemoteResolver<E>
-where
-    E: UpstreamUrlRewriter,
-{
+#[derive(Debug, Clone)]
+pub struct VanillaFallbackRemoteResolver {
+    family_name: &'static str,
+    vanilla_endpoints: VanillaEndpoints,
+    fallback: UpstreamFallback,
+}
+
+impl VanillaFallbackRemoteResolver {
     pub fn new(
         family_name: &'static str,
         vanilla_endpoints: VanillaEndpoints,
-        family_endpoints: E,
+        rewriter: impl UpstreamUrlRewriter,
     ) -> Self {
         Self {
             family_name,
             vanilla_endpoints,
-            family_endpoints,
+            fallback: UpstreamFallback::Custom(Arc::new(rewriter)),
+        }
+    }
+
+    pub fn for_origin_prefixes(
+        family_name: &'static str,
+        vanilla_endpoints: VanillaEndpoints,
+        family_endpoints: OriginEndpoints,
+    ) -> Self {
+        Self {
+            family_name,
+            vanilla_endpoints,
+            fallback: UpstreamFallback::OriginPrefixes(family_endpoints),
+        }
+    }
+
+    pub fn for_known_origins(
+        family_name: &'static str,
+        vanilla_endpoints: VanillaEndpoints,
+        family_endpoints: OriginEndpoints,
+    ) -> Self {
+        Self {
+            family_name,
+            vanilla_endpoints,
+            fallback: UpstreamFallback::KnownOrigins(family_endpoints),
         }
     }
 }
 
-impl<E> VersionJsonRemoteResolver for VanillaFallbackRemoteResolver<E>
-where
-    E: UpstreamUrlRewriter,
-{
+impl VersionJsonRemoteResolver for VanillaFallbackRemoteResolver {
     fn rewrite_upstream(&self, raw_url: &str) -> Result<String> {
         rewrite_upstream_with_vanilla_fallback(
             &self.vanilla_endpoints,
             raw_url,
             self.family_name,
-            || self.family_endpoints.rewrite_upstream(raw_url),
+            || match &self.fallback {
+                UpstreamFallback::OriginPrefixes(endpoints) => Ok(endpoints
+                    .origin_policy()
+                    .try_rewrite_origin_url(endpoints.known_origins(), raw_url)?
+                    .unwrap_or_else(|| raw_url.to_owned())),
+                UpstreamFallback::KnownOrigins(endpoints) => {
+                    Ok(endpoints.rewrite_known_or_keep(raw_url)?)
+                }
+                UpstreamFallback::Custom(rewriter) => rewriter.rewrite_upstream(raw_url),
+            },
         )
     }
 

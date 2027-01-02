@@ -31,6 +31,15 @@ fn resolve_preserves_base_path_without_trailing_slash() {
 }
 
 #[test]
+fn resolve_segments_preserves_base_path_without_double_slash() {
+    let resolved = OriginPolicy::default()
+        .resolve_segments(TestOrigin::Base, &["v2", "versions", "game"])
+        .expect("base path segments should resolve");
+
+    assert_eq!(resolved, "https://example.com/releases/v2/versions/game");
+}
+
+#[test]
 fn resolve_rejects_parent_traversal() {
     let err = OriginPolicy::default()
         .resolve(TestOrigin::Base, "../secret")

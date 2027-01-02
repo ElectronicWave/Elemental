@@ -30,9 +30,7 @@ pub use detect::{
     InstalledInstance, InstanceDetectionFailure, InstanceProbe, ProbedInstance, inspect_instances,
 };
 pub use installer::{InstallerFamilyDriver, ResolvedInstallerFamilyVersion};
-pub use profiled::{
-    ProfiledVersionJsonDriver, ProfiledVersionJsonFamily, ProfiledVersionJsonFamilyExt,
-};
+pub use profiled::{ProfiledVersionJsonDriver, ProfiledVersionJsonFamily};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PrepareStage {

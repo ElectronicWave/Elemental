@@ -3,6 +3,16 @@ use elemental_core::minecraft::{
 };
 use elemental_schema::mojang::piston::PistonMetaData;
 
+use crate::families::version_json::PistonMetaDataExt;
+
+pub(super) fn matches_modern_fabric(metadata: &PistonMetaData) -> bool {
+    !metadata_has_babric_markers(metadata) && is_modern_fabric_game_version(metadata.game_version())
+}
+
+pub(super) fn matches_legacy_fabric(metadata: &PistonMetaData) -> bool {
+    !metadata_has_babric_markers(metadata) && is_legacy_fabric_game_version(metadata.game_version())
+}
+
 pub(super) fn metadata_has_babric_markers(metadata: &PistonMetaData) -> bool {
     metadata.libraries.iter().any(|library| {
         library.name.starts_with("babric:")
@@ -18,11 +28,11 @@ pub(super) fn metadata_has_babric_markers(metadata: &PistonMetaData) -> bool {
     })
 }
 
-pub(super) fn is_modern_fabric_game_version(game_version: &str) -> bool {
+fn is_modern_fabric_game_version(game_version: &str) -> bool {
     classify_fabric_game_version(game_version) == Some(FabricGameVersionClass::Modern)
 }
 
-pub(super) fn is_legacy_fabric_game_version(game_version: &str) -> bool {
+fn is_legacy_fabric_game_version(game_version: &str) -> bool {
     classify_fabric_game_version(game_version) == Some(FabricGameVersionClass::Legacy)
 }
 

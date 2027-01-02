@@ -3,10 +3,7 @@ use elemental_infra::jar::JarBytes;
 use elemental_schema::fabric::ProfileJson;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 
-use crate::{
-    error::{Error, Result},
-    families::version_json::UpstreamUrlRewriter,
-};
+use crate::error::{Error, Result};
 
 use super::endpoints::RiftEndpoints;
 use super::profile_normalize::normalize_profile_json;
@@ -84,12 +81,6 @@ impl RiftSource {
             .map_err(|source| Error::DecodeRiftProfile { source })?;
 
         normalize_profile_json(profile, release, &self.endpoints)
-    }
-}
-
-impl UpstreamUrlRewriter for RiftEndpoints {
-    fn rewrite_upstream(&self, raw_url: &str) -> Result<String> {
-        RiftEndpoints::rewrite_upstream(self, raw_url)
     }
 }
 

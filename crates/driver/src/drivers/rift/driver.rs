@@ -4,13 +4,10 @@ use elemental_schema::fabric::ProfileJson;
 
 use crate::{
     descriptors::RIFT_DRIVER,
-    driver::{DriverDescriptor, ProfiledVersionJsonDriver, ProfiledVersionJsonFamily},
-    drivers::{
-        rift::source::{RiftEndpoints, RiftSource},
-        vanilla::source::VanillaSource,
-    },
+    driver::{DriverDescriptor, ProfiledVersionJsonFamily},
+    drivers::{rift::source::RiftSource, vanilla::source::VanillaSource},
     error::{Error, Result},
-    families::version_json::VanillaFallbackRemoteResolver,
+    families::version_json::{VanillaFallbackRemoteResolver, VersionJsonRemoteResolver},
     inspect::ProfiledDriverIdentity,
     loader_version::LoaderVersionId,
 };
@@ -24,14 +21,9 @@ const RIFT_IDENTITY: ProfiledDriverIdentity = ProfiledDriverIdentity::new(
     RIFT_PROFILE_ID,
 )
 .with_stale_markers(RIFT_STALE_MARKERS);
-#[derive(Debug, Clone, Copy, Default)]
-pub struct RiftDriverFamily;
 
 #[async_trait]
-impl ProfiledVersionJsonFamily for RiftDriverFamily {
-    type Source = RiftSource;
-    type RemoteResolver = VanillaFallbackRemoteResolver<RiftEndpoints>;
-
+impl ProfiledVersionJsonFamily for RiftSource {
     fn descriptor(&self) -> DriverDescriptor {
         RIFT_DRIVER
     }
@@ -43,28 +35,24 @@ impl ProfiledVersionJsonFamily for RiftDriverFamily {
     fn remote_resolver(
         &self,
         vanilla_source: &VanillaSource,
-        source: &Self::Source,
-    ) -> Self::RemoteResolver {
-        VanillaFallbackRemoteResolver::new(
+    ) -> Box<dyn VersionJsonRemoteResolver> {
+        Box::new(VanillaFallbackRemoteResolver::for_known_origins(
             "rift",
             vanilla_source.endpoints().clone(),
-            source.endpoints().clone(),
-        )
+            self.endpoints().origin_endpoints(),
+        ))
     }
 
     async fn profile(
         &self,
-        source: &Self::Source,
         game_version: &MinecraftVersionId,
         loader_version: &LoaderVersionId,
     ) -> Result<ProfileJson> {
-        let profile = source.profile_json(loader_version.as_str()).await?;
+        let profile = self.profile_json(loader_version.as_str()).await?;
         validate_requested_game_version(&profile, game_version, loader_version)?;
         Ok(profile)
     }
 }
-
-pub type RiftDriver = ProfiledVersionJsonDriver<RiftDriverFamily>;
 
 fn validate_requested_game_version(
     profile: &ProfileJson,

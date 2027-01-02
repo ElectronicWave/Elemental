@@ -541,7 +541,7 @@ upstream path suffix:
 
 ```rust
 use elemental_driver::drivers::{
-    fabric::source::FabricOrigin,
+    fabric::FabricOrigin,
     vanilla::source::VanillaOrigin,
 };
 use elemental_launcher::Launcher;

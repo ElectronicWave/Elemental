@@ -109,6 +109,7 @@ impl OriginPolicy {
             let mut path_segments = url
                 .path_segments_mut()
                 .map_err(|()| OriginError::UrlNotPathBase { url: raw_url })?;
+            path_segments.pop_if_empty();
             for segment in segments {
                 path_segments.push(segment);
             }

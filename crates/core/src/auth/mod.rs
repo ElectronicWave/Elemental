@@ -2,7 +2,7 @@ pub mod accounts;
 pub mod authorizers;
 pub mod credential;
 pub mod error;
-pub mod protocol;
+pub(crate) mod protocol;
 pub mod providers;
 pub mod texture;
 

@@ -26,7 +26,9 @@ use crate::loader_version::LoaderVersionId;
 
 pub use crate::descriptors::DriverDescriptor;
 pub use crate::inspect::InstalledDriver;
-pub use detect::{InstalledInstance, InstanceDetectionFailure, InstanceProbe, inspect_instances};
+pub use detect::{
+    InstalledInstance, InstanceDetectionFailure, InstanceProbe, ProbedInstance, inspect_instances,
+};
 pub use installer::{InstallerFamilyDriver, ResolvedInstallerFamilyVersion};
 pub use profiled::{
     ProfiledVersionJsonDriver, ProfiledVersionJsonFamily, ProfiledVersionJsonFamilyExt,
@@ -111,69 +113,7 @@ pub trait Driver: Send + Sync {
     async fn prepare(&self, request: &PrepareRequest<'_>) -> Result<PreparedVersionJsonInstance> {
         request.emit(PrepareStage::ResolvingMetadata);
         let plan = self.resolve(request).await?;
-        let resolver = plan.remote_resolver.as_ref();
-
-        let download_status = match plan.download_status {
-            Some(status) if plan.installer.is_none() && status.is_downloaded() => status,
-            _ => {
-                request.emit(PrepareStage::Downloading);
-                plan.instance
-                    .submit_install_batches(resolver, request.session)
-                    .await?;
-                if let Some(installer) = &plan.installer {
-                    submit_installer_profile_libraries(
-                        request.session,
-                        &request.instance.parent,
-                        &installer.install_profile,
-                        installer.family_name,
-                        &|raw_url, artifact_path| resolver.artifact_url(raw_url, artifact_path),
-                    )
-                    .await?;
-                }
-                request.session.success().await?;
-                plan.instance.download_status()?
-            }
-        };
-
-        request.emit(PrepareStage::ExtractingNatives);
-        let prepared = plan
-            .instance
-            .finish_preparation_with_download_status(download_status)
-            .await?;
-
-        if let Some(installer) = &plan.installer
-            && installer_has_client_processors(&installer.install_profile)
-        {
-            let runtime = resolve_installer_runtime(
-                prepared.required_java_major_version(),
-                installer.family_name,
-                request.runtime_options,
-                request.runtime_resolver,
-            )
-            .await?;
-            let on_processor = |index: usize, total: usize, jar: &str| {
-                request.emit(PrepareStage::RunningProcessor {
-                    family_name: installer.family_name.to_owned(),
-                    index,
-                    total,
-                    jar: jar.to_owned(),
-                });
-            };
-            run_installer_client_processors(
-                &runtime,
-                request.instance,
-                &installer.installer_artifact,
-                &installer.install_profile,
-                installer.family_name,
-                request
-                    .on_stage
-                    .map(|_| &on_processor as &(dyn Fn(usize, usize, &str) + Send + Sync)),
-            )
-            .await?;
-        }
-
-        request.emit(PrepareStage::Ready);
-        Ok(prepared)
+        execute_prepare_plan(plan, request).await
     }
 
     /// Load a prepared version and return the common version JSON view.
@@ -184,12 +124,87 @@ pub trait Driver: Send + Sync {
         &self,
         instance: &InstanceStorage,
     ) -> Result<PreparedVersionJsonInstance> {
-        let prepared = ResolvedVersionJsonInstance::load(instance.clone())?
-            .finish_preparation()
-            .await?;
+        let prepared = load_and_finish_prepared(instance).await?;
         self.verify_prepared(instance, &prepared).await?;
         Ok(prepared)
     }
+}
+
+async fn execute_prepare_plan(
+    plan: ResolvedDriverPlan,
+    request: &PrepareRequest<'_>,
+) -> Result<PreparedVersionJsonInstance> {
+    let resolver = plan.remote_resolver.as_ref();
+
+    let download_status = match plan.download_status {
+        Some(status) if plan.installer.is_none() && status.is_downloaded() => status,
+        _ => {
+            request.emit(PrepareStage::Downloading);
+            plan.instance
+                .submit_install_batches(resolver, request.session)
+                .await?;
+            if let Some(installer) = &plan.installer {
+                submit_installer_profile_libraries(
+                    request.session,
+                    request.instance,
+                    &installer.install_profile,
+                    installer.family_name,
+                    &|raw_url, artifact_path| resolver.artifact_url(raw_url, artifact_path),
+                )
+                .await?;
+            }
+            request.session.success().await?;
+            plan.instance.download_status()?
+        }
+    };
+
+    request.emit(PrepareStage::ExtractingNatives);
+    let prepared = plan
+        .instance
+        .finish_preparation_with_download_status(download_status)
+        .await?;
+
+    if let Some(installer) = &plan.installer
+        && installer_has_client_processors(&installer.install_profile)
+    {
+        let runtime = resolve_installer_runtime(
+            prepared.required_java_major_version(),
+            installer.family_name,
+            request.runtime_options,
+            request.runtime_resolver,
+        )
+        .await?;
+        let on_processor = |index: usize, total: usize, jar: &str| {
+            request.emit(PrepareStage::RunningProcessor {
+                family_name: installer.family_name.to_owned(),
+                index,
+                total,
+                jar: jar.to_owned(),
+            });
+        };
+        run_installer_client_processors(
+            &runtime,
+            request.instance,
+            &installer.installer_artifact,
+            &installer.install_profile,
+            installer.family_name,
+            request
+                .on_stage
+                .map(|_| &on_processor as &(dyn Fn(usize, usize, &str) + Send + Sync)),
+        )
+        .await?;
+    }
+
+    request.emit(PrepareStage::Ready);
+    Ok(prepared)
+}
+
+async fn load_and_finish_prepared(
+    instance: &InstanceStorage,
+) -> Result<PreparedVersionJsonInstance> {
+    ResolvedVersionJsonInstance::load(instance.clone())?
+        .finish_preparation()
+        .await
 }
 
 async fn resolve_installer_runtime(

@@ -7,7 +7,7 @@ pub mod yggdrasil;
 use std::any::Any;
 
 use async_trait::async_trait;
-use serde::de::DeserializeOwned;
+use serde::{Serialize, de::DeserializeOwned};
 
 use crate::auth::accounts::Account;
 use crate::auth::error::{Error, Result};
@@ -19,7 +19,7 @@ fn unsupported<T>(operation: &'static str) -> Result<T> {
 
 #[async_trait]
 pub trait TypedAccountProvider: Send + Sync {
-    type Account: Account + DeserializeOwned + 'static;
+    type Account: Account + Serialize + DeserializeOwned + 'static;
 
     fn authorizer_id(&self) -> &'static str;
 
@@ -59,6 +59,8 @@ pub trait TypedTextureProvider: TypedAccountProvider {
 #[async_trait]
 pub trait AccountProvider: Send + Sync {
     fn authorizer_id(&self) -> &'static str;
+
+    fn encode(&self, account: &dyn Account) -> Result<String>;
 
     fn decode(&self, data: &str) -> std::result::Result<Box<dyn Account>, serde_json::Error>;
 
@@ -106,8 +108,13 @@ where
         TypedAccountProvider::authorizer_id(self)
     }
 
+    fn encode(&self, account: &dyn Account) -> Result<String> {
+        let typed = downcast_account(self, account)?;
+        serde_json::to_string(typed).map_err(|source| Error::AccountEncode { source })
+    }
+
     fn decode(&self, data: &str) -> std::result::Result<Box<dyn Account>, serde_json::Error> {
-        serde_json::from_str::<P::Account>(data)
+        serde_json::from_slice::<P::Account>(data.as_bytes())
             .map(|account| Box::new(account) as Box<dyn Account>)
     }
 

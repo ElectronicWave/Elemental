@@ -10,40 +10,61 @@ impl Layout<VersionJsonRootResource> for BaseRootLayout {
         &self,
         root: &Path,
         _parent: Option<&Path>,
-        resource: VersionJsonRootResource,
+        resource: &VersionJsonRootResource,
     ) -> Option<PathBuf> {
-        let assets_root = root.join("assets");
-        let asset_indexes_root = assets_root.join("indexes");
-        let asset_objects_root = assets_root.join("objects");
-        let asset_log_configs_root = assets_root.join("log_configs");
-        let versions_root = root.join("versions");
-        let libraries_root = root.join("libraries");
-
         match resource {
-            VersionJsonRootResource::Assets => Some(assets_root),
+            VersionJsonRootResource::Assets => Some(root.join("assets")),
             VersionJsonRootResource::AssetIndexes(Some(id)) => {
-                Some(asset_indexes_root.join(format!("{}.json", id.as_str())))
+                let mut path = root.join("assets");
+                path.push("indexes");
+                path.push(format!("{}.json", id.as_str()));
+                Some(path)
             }
-            VersionJsonRootResource::AssetIndexes(None) => Some(asset_indexes_root),
+            VersionJsonRootResource::AssetIndexes(None) => {
+                let mut path = root.join("assets");
+                path.push("indexes");
+                Some(path)
+            }
             VersionJsonRootResource::AssetObjects(Some(hash)) => {
                 let prefix = hash.as_str().get(0..2)?;
-                Some(asset_objects_root.join(prefix).join(hash.as_path()))
+                let mut path = root.join("assets");
+                path.push("objects");
+                path.push(prefix);
+                path.push(hash.as_path());
+                Some(path)
             }
-            VersionJsonRootResource::AssetObjects(None) => Some(asset_objects_root),
+            VersionJsonRootResource::AssetObjects(None) => {
+                let mut path = root.join("assets");
+                path.push("objects");
+                Some(path)
+            }
             VersionJsonRootResource::AssetLogConfigs(Some(id)) => {
-                Some(asset_log_configs_root.join(id.as_path()))
+                let mut path = root.join("assets");
+                path.push("log_configs");
+                path.push(id.as_path());
+                Some(path)
             }
-            VersionJsonRootResource::AssetLogConfigs(None) => Some(asset_log_configs_root),
+            VersionJsonRootResource::AssetLogConfigs(None) => {
+                let mut path = root.join("assets");
+                path.push("log_configs");
+                Some(path)
+            }
             VersionJsonRootResource::Versions(Some(name)) => {
-                Some(versions_root.join(name.as_path()))
+                let mut path = root.join("versions");
+                path.push(name.as_path());
+                Some(path)
             }
-            VersionJsonRootResource::Versions(None) => Some(versions_root),
-            VersionJsonRootResource::Libraries(Some(path)) => {
-                Some(libraries_root.join(path.as_path()))
+            VersionJsonRootResource::Versions(None) => Some(root.join("versions")),
+            VersionJsonRootResource::Libraries(Some(relative)) => {
+                let mut path = root.join("libraries");
+                path.push(relative.as_path());
+                Some(path)
             }
-            VersionJsonRootResource::Libraries(None) => Some(libraries_root),
-            VersionJsonRootResource::Elemental(Some(path)) => {
-                Some(root.join(".elemental").join(path.as_path()))
+            VersionJsonRootResource::Libraries(None) => Some(root.join("libraries")),
+            VersionJsonRootResource::Elemental(Some(relative)) => {
+                let mut path = root.join(".elemental");
+                path.push(relative.as_path());
+                Some(path)
             }
             VersionJsonRootResource::Elemental(None) => Some(root.join(".elemental")),
         }

@@ -19,7 +19,7 @@ serde = ["dep:serde", "uuid/serde"]
 [dependencies]
 async-trait = { workspace = true }
 elemental-core = { path = "../core", version = "0.3.0", default-features = false, features = ["http"] }
-futures = { workspace = true }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 hex = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true, optional = true }
@@ -28,4 +28,4 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { version = "0.7.17", default-features = false, features = ["rt"] }
 uuid = { workspace = true, features = ["v4"] }
-zip = { version = "9.0.0", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.0", default-features = false, features = ["deflate-flate2"] }

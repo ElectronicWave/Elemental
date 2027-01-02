@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail};
 use elemental::{
     core::minecraft::MinecraftVersionId,
     driver::loader_version::LoaderVersionId,
-    launcher::{DriverSpec, Instance, LaunchOptions, Launcher, RuntimeOptions},
+    launcher::{DriverSpec, Instance, LaunchOptions, Launcher, LauncherEnv, RuntimeOptions},
 };
 use inquire::Select;
 
@@ -59,7 +59,10 @@ impl InstalledSelection {
     }
 }
 
-pub(super) async fn prompt(launcher: &Launcher) -> Result<Option<LaunchpadCommand>> {
+pub(super) async fn prompt(
+    env: &LauncherEnv,
+    launcher: &Launcher,
+) -> Result<Option<LaunchpadCommand>> {
     let storage_root = launcher.storage_root().to_path_buf();
     let report = launcher.inspect_instances().await?;
     for failure in &report.failures {
@@ -78,7 +81,7 @@ pub(super) async fn prompt(launcher: &Launcher) -> Result<Option<LaunchpadComman
         );
     }
 
-    let Some(selection) = select_instance(&instances, launcher).await? else {
+    let Some(selection) = select_instance(&instances, env).await? else {
         return Ok(None);
     };
     let config = selection.into_config(storage_root)?;
@@ -88,7 +91,7 @@ pub(super) async fn prompt(launcher: &Launcher) -> Result<Option<LaunchpadComman
 
 async fn select_instance(
     instances: &[Instance],
-    launcher: &Launcher,
+    env: &LauncherEnv,
 ) -> Result<Option<InstalledSelection>> {
     let Some(mut instance) = prompt_instance(instances, None)? else {
         return Ok(None);
@@ -98,7 +101,7 @@ async fn select_instance(
     loop {
         let defaults = instance_defaults(&instance)?;
         let runtime = runtime::prompt(
-            launcher.runtime_resolver(),
+            &env.runtime_resolver,
             defaults.runtime_major_version,
             &mut runtime_choice,
         )

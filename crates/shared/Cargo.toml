@@ -8,15 +8,15 @@ edition.workspace = true
 repository.workspace = true
 license.workspace = true
 
-[dependencies]
-serde = { workspace = true, features = ["derive"] }
-thiserror = { workspace = true }
-tokio = { workspace = true, features = ["sync"] }
-dirs = { workspace = true }
-serde_json = { workspace = true, optional = true }
-toml = { workspace = true, optional = true }
-
 [features]
 json = ["dep:serde_json"]
 toml = ["dep:toml"]
 default = ["json"]
+
+[dependencies]
+dirs = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, optional = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["sync"] }
+toml = { workspace = true, optional = true }

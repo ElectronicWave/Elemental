@@ -1,4 +1,4 @@
-use std::fmt::Debug;
+use std::{fmt::Debug, future::Future, pin::Pin};
 
 use async_trait::async_trait;
 use elemental_core::minecraft::MinecraftVersionId;
@@ -17,6 +17,8 @@ use crate::{
 };
 
 use super::{Driver, InstanceProbe, PrepareRequest, ResolvedDriverPlan};
+
+type ProfileFuture<'a> = Pin<Box<dyn Future<Output = Result<ProfileJson>> + Send + 'a>>;
 
 #[async_trait]
 pub trait ProfiledVersionJsonFamily: Clone + Debug + Send + Sync + 'static {
@@ -140,35 +142,54 @@ where
     async fn resolve_or_load(
         &self,
         instance: &InstanceStorage,
-        game_version: MinecraftVersionId,
-        loader_version: LoaderVersionId,
+        game_version: &MinecraftVersionId,
+        loader_version: &LoaderVersionId,
     ) -> Result<(
         ResolvedVersionJsonInstance,
         Option<VersionJsonDownloadStatus>,
     )> {
-        if let Some((resolved, status)) = try_load_downloaded_instance(instance)?
-            && !self.family.local_metadata_needs_refresh(
-                &resolved.metadata,
-                &game_version,
-                &loader_version,
-            )
-        {
-            return Ok((resolved, Some(status)));
-        }
-
-        let base_metadata =
-            resolve_vanilla_metadata(&self.vanilla_source, game_version.as_str()).await?;
-        let profile = self
-            .family
-            .profile(&self.source, &game_version, &loader_version)
-            .await?;
-        let metadata = self.family.merge_profile(base_metadata.metadata, profile)?;
-        let resolved =
-            ResolvedVersionJsonMetadata::new(metadata, base_metadata.asset_index_objects)
-                .persist(instance)
-                .await?;
-        Ok((resolved, None))
+        resolve_profiled_instance(
+            instance,
+            &self.vanilla_source,
+            game_version.as_str(),
+            &|metadata| {
+                self.family
+                    .local_metadata_needs_refresh(metadata, game_version, loader_version)
+            },
+            &|| {
+                self.family
+                    .profile(&self.source, game_version, loader_version)
+            },
+            &|base_metadata, profile| self.family.merge_profile(base_metadata, profile),
+        )
+        .await
     }
+}
+
+async fn resolve_profiled_instance<'a>(
+    instance: &InstanceStorage,
+    vanilla_source: &VanillaSource,
+    game_version: &str,
+    needs_refresh: &(dyn Fn(&PistonMetaData) -> bool + Sync),
+    fetch_profile: &(dyn Fn() -> ProfileFuture<'a> + Sync),
+    merge_profile: &(dyn Fn(PistonMetaData, ProfileJson) -> Result<PistonMetaData> + Sync),
+) -> Result<(
+    ResolvedVersionJsonInstance,
+    Option<VersionJsonDownloadStatus>,
+)> {
+    if let Some((resolved, status)) = try_load_downloaded_instance(instance)?
+        && !needs_refresh(&resolved.metadata)
+    {
+        return Ok((resolved, Some(status)));
+    }
+
+    let base_metadata = resolve_vanilla_metadata(vanilla_source, game_version).await?;
+    let profile = fetch_profile().await?;
+    let metadata = merge_profile(base_metadata.metadata, profile)?;
+    let resolved = ResolvedVersionJsonMetadata::new(metadata, base_metadata.asset_index_objects)
+        .persist(instance)
+        .await?;
+    Ok((resolved, None))
 }
 
 #[async_trait]
@@ -192,11 +213,7 @@ where
     async fn resolve(&self, request: &PrepareRequest<'_>) -> Result<ResolvedDriverPlan> {
         let loader_version = request.required_loader_version(self.descriptor())?;
         let (instance, download_status) = self
-            .resolve_or_load(
-                request.instance,
-                request.game_version.clone(),
-                loader_version.clone(),
-            )
+            .resolve_or_load(request.instance, request.game_version, loader_version)
             .await?;
         Ok(ResolvedDriverPlan {
             instance,

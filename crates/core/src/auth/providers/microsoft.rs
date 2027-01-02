@@ -2,10 +2,7 @@ use async_trait::async_trait;
 
 use crate::auth::accounts::microsoft::{MICROSOFT_AUTHORIZER_ID, MicrosoftAccount};
 use crate::auth::error::Result;
-use crate::auth::protocol::microsoft::{
-    delete_skin, minecraft_profile, profile_textures, refresh_microsoft_session, select_cape,
-    upload_skin,
-};
+use crate::auth::protocol::microsoft::MicrosoftAuthClient;
 use crate::auth::providers::{TypedAccountProvider, TypedTextureProvider};
 use crate::auth::texture::{ProfileTextures, SkinModel};
 use crate::http::SwappableClient;
@@ -19,6 +16,10 @@ impl MicrosoftAccountProvider {
     pub fn new(http_client: SwappableClient) -> Self {
         Self { http_client }
     }
+
+    fn client(&self) -> MicrosoftAuthClient {
+        MicrosoftAuthClient::new(self.http_client.clone())
+    }
 }
 
 #[async_trait]
@@ -30,13 +31,14 @@ impl TypedAccountProvider for MicrosoftAccountProvider {
     }
 
     async fn refresh(&self, account: &Self::Account) -> Result<Self::Account> {
-        let session = refresh_microsoft_session(
-            &self.http_client,
-            &account.client_id,
-            &account.refresh_token,
-            account.xuid.clone(),
-        )
-        .await?;
+        let session = self
+            .client()
+            .refresh_session(
+                &account.client_id,
+                &account.refresh_token,
+                account.xuid.clone(),
+            )
+            .await?;
         Ok(MicrosoftAccount::from_session(&account.client_id, session))
     }
 }
@@ -44,7 +46,7 @@ impl TypedAccountProvider for MicrosoftAccountProvider {
 #[async_trait]
 impl TypedTextureProvider for MicrosoftAccountProvider {
     async fn textures(&self, account: &Self::Account) -> Result<ProfileTextures> {
-        profile_textures(minecraft_profile(&self.http_client, &account.access_token).await?)
+        self.client().textures(&account.access_token).await
     }
 
     async fn upload_skin(
@@ -53,18 +55,22 @@ impl TypedTextureProvider for MicrosoftAccountProvider {
         image: Vec<u8>,
         model: SkinModel,
     ) -> Result<()> {
-        upload_skin(&self.http_client, &account.access_token, image, model).await
+        self.client()
+            .upload_skin(&account.access_token, image, model)
+            .await
     }
 
     async fn delete_skin(&self, account: &Self::Account) -> Result<()> {
-        delete_skin(&self.http_client, &account.access_token).await
+        self.client().delete_skin(&account.access_token).await
     }
 
     async fn delete_cape(&self, account: &Self::Account) -> Result<()> {
-        select_cape(&self.http_client, &account.access_token, None).await
+        self.client().select_cape(&account.access_token, None).await
     }
 
     async fn select_cape(&self, account: &Self::Account, cape_id: Option<String>) -> Result<()> {
-        select_cape(&self.http_client, &account.access_token, cape_id).await
+        self.client()
+            .select_cape(&account.access_token, cape_id)
+            .await
     }
 }

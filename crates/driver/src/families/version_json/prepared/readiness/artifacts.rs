@@ -5,8 +5,8 @@ use elemental_schema::mojang::piston::PistonMetaData;
 use crate::{
     error::Result,
     families::version_json::{
-        InstanceStorage, PistonMetaLibrariesExt, VersionJsonInstanceResource,
-        VersionJsonRuleContext, storage::library_artifacts_present,
+        InstanceStorage, VersionJsonInstanceResource, VersionJsonRuleContext,
+        storage::library_artifacts_present,
     },
 };
 
@@ -33,12 +33,8 @@ fn libraries_ready(
     rule_context: &VersionJsonRuleContext,
 ) -> Result<bool> {
     let mut artifact_paths = Vec::new();
-    for library in metadata
-        .libraries
-        .iter()
-        .filter(|library| library.is_allowed(rule_context))
-    {
-        for artifact in library.version_artifacts(rule_context.platform())? {
+    for library in &metadata.libraries {
+        for artifact in rule_context.allowed_version_artifacts(library)? {
             artifact_paths.push(SafeRelativePath::parse(artifact.path.as_str())?);
         }
     }

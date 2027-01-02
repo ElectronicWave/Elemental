@@ -3,10 +3,9 @@ use std::env::consts::EXE_SUFFIX;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use futures::future::join_all;
-use futures::stream::{self, StreamExt};
 use tokio::fs;
 use tokio::process::Command;
+use tokio::task::JoinSet;
 
 use crate::runtime::{
     RuntimeValidationMode,
@@ -255,49 +254,54 @@ impl Distribution {
     where
         O: FromIterator<Self>,
     {
-        let provider_lists = join_all(
-            providers
-                .into_iter()
-                .map(|provider| async move { (provider.name(), provider.list().await) }),
-        )
-        .await;
+        let mut list_tasks = JoinSet::new();
+        for provider in providers {
+            list_tasks.spawn(async move { (provider.name(), provider.list().await) });
+        }
 
-        let mut probes = Vec::new();
-        for (name, paths) in provider_lists {
-            for path in paths {
-                let candidate_path = path.clone();
-                probes.push(async move {
-                    Distribution::build_from_root(path, name)
-                        .await
-                        .map_err(|source| Error::BuildDistribution {
-                            provider: name,
-                            path: candidate_path,
-                            source: Box::new(source),
-                        })
-                });
+        let mut candidates = Vec::new();
+        while let Some(joined) = list_tasks.join_next().await {
+            match joined {
+                Ok((name, paths)) => {
+                    for path in paths {
+                        candidates.push((name, path));
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "runtime provider discovery task failed");
+                }
             }
         }
 
-        let distributions: Vec<Self> = stream::iter(probes)
-            .buffer_unordered(JAVA_INFO_PROBE_CONCURRENCY)
-            .filter_map(|result| async move {
-                match result {
-                    Ok(distribution) => Some(distribution),
-                    Err(error) => {
-                        tracing::warn!(%error, "skip invalid Java runtime candidate");
-                        None
-                    }
+        let mut candidate_iter = candidates.into_iter();
+        let mut probe_tasks = JoinSet::new();
+        for (name, path) in candidate_iter.by_ref().take(JAVA_INFO_PROBE_CONCURRENCY) {
+            probe_tasks.spawn(async move { probe_candidate(name, path).await });
+        }
+
+        let mut distributions = Vec::new();
+        while let Some(joined) = probe_tasks.join_next().await {
+            if let Some((name, path)) = candidate_iter.next() {
+                probe_tasks.spawn(async move { probe_candidate(name, path).await });
+            }
+
+            match joined {
+                Ok(Ok(distribution)) => distributions.push(distribution),
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, "skip invalid Java runtime candidate");
                 }
-            })
-            .collect()
-            .await;
+                Err(error) => {
+                    tracing::warn!(%error, "runtime probe task failed");
+                }
+            }
+        }
 
         let mut seen_paths = HashSet::with_capacity(distributions.len());
         let mut unique_distributions: Vec<Self> = distributions
             .into_iter()
             .filter(|distribution| seen_paths.insert(distribution.path.clone()))
             .collect();
-        unique_distributions.sort_by(Self::compare_priority);
+        unique_distributions.sort_unstable_by(Self::compare_priority);
         unique_distributions.into_iter().collect()
     }
 
@@ -389,6 +393,17 @@ impl Distribution {
 
         Ok(())
     }
+}
+
+async fn probe_candidate(name: &'static str, path: PathBuf) -> Result<Distribution> {
+    let candidate_path = path.clone();
+    Distribution::build_from_root(path, name)
+        .await
+        .map_err(|source| Error::BuildDistribution {
+            provider: name,
+            path: candidate_path,
+            source: Box::new(source),
+        })
 }
 
 mod ordering {

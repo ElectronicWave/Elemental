@@ -16,7 +16,7 @@ impl Layout<VersionJsonInstanceResource> for BaseInstanceLayout {
         &self,
         root: &Path,
         _parent: Option<&Path>,
-        resource: VersionJsonInstanceResource,
+        resource: &VersionJsonInstanceResource,
     ) -> Option<PathBuf> {
         match resource {
             VersionJsonInstanceResource::Metadata => {
@@ -59,7 +59,7 @@ impl Layout<VersionJsonInstanceResource> for UnisolatedInstanceLayout {
         &self,
         root: &Path,
         parent: Option<&Path>,
-        resource: VersionJsonInstanceResource,
+        resource: &VersionJsonInstanceResource,
     ) -> Option<PathBuf> {
         match resource {
             VersionJsonInstanceResource::GameDir => parent.map(Path::to_path_buf),

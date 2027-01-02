@@ -98,6 +98,6 @@ fn read_release_profile_json(release: &RiftRelease, jar_bytes: Vec<u8>) -> Resul
         .by_name_bytes("profile.json")
         .map_err(|source| Error::ReadRiftProfile {
             asset_name: release.asset_name.clone(),
-            source,
+            source: Box::new(source),
         })
 }

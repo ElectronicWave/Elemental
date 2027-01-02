@@ -39,7 +39,7 @@ impl ResolvedInstallerFamilyVersion {
         loader_version: LoaderVersionId,
     ) -> Result<Self> {
         let installer_artifact =
-            source.installer_artifact(&instance.parent, &game_version, &loader_version)?;
+            source.installer_artifact(&instance, &game_version, &loader_version)?;
 
         Ok(Self {
             source,
@@ -61,18 +61,20 @@ impl ResolvedInstallerFamilyVersion {
         let libraries_root = self
             .instance
             .try_get_parent_resource(VersionJsonRootResource::Libraries(None))?;
+        let game_version = self.game_version.clone();
+        let loader_version = self.loader_version.clone();
         let installer_state = prepare_installer_state(
             session,
             &self.installer_artifact,
             &self.instance,
             &libraries_root,
             family_name,
-            &|install_profile| {
+            move |install_profile| {
                 let (profile_game_version, profile_loader_version) =
                     spec.profile_identity(install_profile)?;
                 validate_installer_profile_identity(
-                    self.game_version.as_str(),
-                    &self.loader_version,
+                    game_version.as_str(),
+                    &loader_version,
                     &profile_game_version,
                     &profile_loader_version,
                     family_name,
@@ -114,7 +116,7 @@ impl ResolvedInstallerFamilyVersion {
         let install_profile = load_persisted_install_profile(instance, family_name)?;
         let (game_version, loader_version) = spec.profile_identity(&install_profile)?;
         let installer_artifact = source.installer_artifact(
-            &instance.parent,
+            instance,
             &MinecraftVersionId::from(game_version),
             &loader_version,
         )?;

@@ -15,7 +15,8 @@ use elemental_driver::{
     driver::{DriverDescriptor, InstalledDriver},
     families::version_json::{
         InstanceStorage, PreparedVersionJsonInstance, VersionJsonInstanceResource,
-        builder::VersionJsonLaunchBuilder, variables::LauncherVariables,
+        builder::VersionJsonLaunchBuilder,
+        variables::{LaunchVariableOverrides, LauncherVariables, QuickPlayVariables},
     },
     launch::resolve_prepared_version_runtime,
 };
@@ -173,28 +174,26 @@ impl PreparedInstance {
         options: &LaunchOptions,
         metadata_override: Option<PistonMetaData>,
     ) -> Result<LaunchCommand> {
-        let mut variables = LauncherVariables::default();
-
-        if let Some(client_id) = &options.client_id {
-            variables.clientid = client_id.clone();
-        }
-
-        if let Some(resolution) = &options.resolution {
-            variables.resolution_width = resolution.width.clone();
-            variables.resolution_height = resolution.height.clone();
-        }
-
-        if let (Some(name), Some(version)) = (&options.launcher_name, &options.launcher_version) {
-            variables.launcher_name = name.clone();
-            variables.launcher_version = version.clone();
-        }
-
-        if let Some(quick_play) = &options.quick_play {
-            variables.quick_play_path = quick_play.path.clone();
-            variables.quick_play_singleplayer = quick_play.singleplayer.clone();
-            variables.quick_play_multiplayer = quick_play.multiplayer.clone();
-            variables.quick_play_realms = quick_play.realms.clone();
-        }
+        let variables = LauncherVariables::from_overrides(LaunchVariableOverrides {
+            client_id: options.client_id.clone(),
+            resolution: options
+                .resolution
+                .as_ref()
+                .map(|resolution| (resolution.width.clone(), resolution.height.clone())),
+            launcher: match (&options.launcher_name, &options.launcher_version) {
+                (Some(name), Some(version)) => Some((name.clone(), version.clone())),
+                _ => None,
+            },
+            quick_play: options
+                .quick_play
+                .as_ref()
+                .map(|quick_play| QuickPlayVariables {
+                    path: quick_play.path.clone(),
+                    singleplayer: quick_play.singleplayer.clone(),
+                    multiplayer: quick_play.multiplayer.clone(),
+                    realms: quick_play.realms.clone(),
+                }),
+        });
 
         let builder = VersionJsonLaunchBuilder::new(
             credential.clone(),

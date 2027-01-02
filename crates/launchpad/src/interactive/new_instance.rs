@@ -3,14 +3,14 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use elemental::{
     core::minecraft::MinecraftVersionId,
-    core::runtime::RuntimeResolver,
     driver::{
         catalog::{GameVersion, LoaderRelease},
         driver::DriverDescriptor,
         loader_version::LoaderVersionId,
     },
     launcher::{
-        DriverCatalog, DriverRegistry, DriverSpec, LaunchOptions, Launcher, RuntimeOptions,
+        DriverCatalog, DriverRegistry, DriverSpec, LaunchOptions, Launcher, LauncherEnv,
+        RuntimeOptions,
     },
 };
 use inquire::{Select, Text};
@@ -99,10 +99,10 @@ impl DriverContext {
     }
 }
 
-struct NewInstanceWizard {
+struct NewInstanceWizard<'a> {
     storage_root: PathBuf,
+    env: &'a LauncherEnv,
     drivers: DriverRegistry,
-    runtime_resolver: RuntimeResolver,
     driver: Option<DriverContext>,
     game_version: Option<MinecraftVersionId>,
     loader_version: Option<LoaderVersionId>,
@@ -110,12 +110,12 @@ struct NewInstanceWizard {
     runtime_choice: Option<RuntimeChoice>,
 }
 
-impl NewInstanceWizard {
-    fn new(storage_root: PathBuf, launcher: &Launcher) -> Self {
+impl<'a> NewInstanceWizard<'a> {
+    fn new(storage_root: PathBuf, env: &'a LauncherEnv, launcher: &Launcher) -> Self {
         Self {
             storage_root,
+            env,
             drivers: launcher.drivers().clone(),
-            runtime_resolver: launcher.runtime_resolver().clone(),
             driver: None,
             game_version: None,
             loader_version: None,
@@ -282,7 +282,7 @@ impl NewInstanceWizard {
         let defaults = driver.defaults;
         let descriptor = driver.descriptor;
         let Some(runtime) = runtime::prompt(
-            &self.runtime_resolver,
+            &self.env.runtime_resolver,
             defaults.runtime_major_version,
             &mut self.runtime_choice,
         )
@@ -340,7 +340,7 @@ impl NewInstanceWizard {
 }
 
 impl NewInstanceStep {
-    async fn prompt(self, wizard: &mut NewInstanceWizard) -> Result<StepOutcome> {
+    async fn prompt(self, wizard: &mut NewInstanceWizard<'_>) -> Result<StepOutcome> {
         match self {
             Self::Driver => wizard.prompt_driver(),
             Self::GameVersion => wizard.prompt_game_version().await,
@@ -353,7 +353,10 @@ impl NewInstanceStep {
 
 pub(super) async fn prompt(
     storage_root: PathBuf,
+    env: &LauncherEnv,
     launcher: &Launcher,
 ) -> Result<Option<Box<LaunchpadConfig>>> {
-    NewInstanceWizard::new(storage_root, launcher).run().await
+    NewInstanceWizard::new(storage_root, env, launcher)
+        .run()
+        .await
 }

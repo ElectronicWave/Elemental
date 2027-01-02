@@ -9,8 +9,8 @@ use elemental_schema::mojang::piston::{PistonMetaData, PistonMetaLibrariesDownlo
 use crate::{
     error::Result,
     families::version_json::{
-        extensions::PistonMetaLibrariesExt, layout::InstanceStorage,
-        resource::VersionJsonInstanceResource, rules::VersionJsonRuleContext,
+        layout::InstanceStorage, resource::VersionJsonInstanceResource,
+        rules::VersionJsonRuleContext,
     },
 };
 
@@ -92,25 +92,20 @@ pub(super) fn native_library_sources(
     rule_context: &VersionJsonRuleContext,
 ) -> Result<Vec<NativeLibrarySource>> {
     let mut sources = Vec::new();
-    for library in metadata
-        .libraries
-        .iter()
-        .filter(|library| library.is_allowed(rule_context))
-    {
+    for library in &metadata.libraries {
+        let artifacts = rule_context.allowed_native_source_artifacts(library)?;
+        if artifacts.is_empty() {
+            continue;
+        }
         let exclude = library
             .extract
             .as_ref()
             .map(|extract| extract.exclude.clone())
             .unwrap_or_default();
-        sources.extend(
-            library
-                .native_source_artifacts(rule_context.platform())?
-                .into_iter()
-                .map(|artifact| NativeLibrarySource {
-                    artifact,
-                    exclude: exclude.clone(),
-                }),
-        );
+        sources.extend(artifacts.into_iter().map(|artifact| NativeLibrarySource {
+            artifact,
+            exclude: exclude.clone(),
+        }));
     }
 
     Ok(sources)

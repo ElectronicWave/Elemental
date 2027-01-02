@@ -1,6 +1,11 @@
-use std::collections::HashMap;
+use std::{borrow::Cow, collections::HashMap};
 
-use elemental_schema::mojang::piston::{OperatingSystem, PistonMetaRuleArgumentRules};
+use elemental_schema::mojang::piston::{
+    OperatingSystem, PistonMetaLibraries, PistonMetaLibrariesDownloads,
+    PistonMetaLibrariesDownloadsArtifact, PistonMetaRuleArgumentRules,
+};
+
+use crate::error::Result;
 
 use super::VersionJsonPlatform;
 
@@ -21,16 +26,80 @@ impl VersionJsonRuleContext {
         Self::new(VersionJsonPlatform::current(), HashMap::new())
     }
 
-    pub fn platform(&self) -> &VersionJsonPlatform {
-        &self.platform
-    }
-
     pub fn matches_os(&self, os: &OperatingSystem) -> bool {
         os.matches_platform(&self.platform)
     }
 
     pub fn feature_enabled(&self, key: &str) -> bool {
         self.features.get(key).copied().unwrap_or(false)
+    }
+
+    /// Returns `true` when `rule` allows the action under this context.
+    pub fn allows_rule(&self, rule: &PistonMetaRuleArgumentRules) -> bool {
+        let mut action = rule.action == "allow";
+
+        if let Some(os) = &rule.os
+            && !self.matches_os(os)
+        {
+            action = !action;
+        }
+
+        if let Some(features) = &rule.features
+            && !features
+                .iter()
+                .all(|(key, expected)| self.feature_enabled(key) == *expected)
+        {
+            action = !action;
+        }
+
+        action
+    }
+
+    /// Returns `true` when all `rules` are satisfied under this context.
+    pub fn allows_rules(&self, rules: &[PistonMetaRuleArgumentRules]) -> bool {
+        rules.iter().all(|rule| self.allows_rule(rule))
+    }
+
+    /// Returns `true` when `library`'s rules allow it under this context.
+    pub fn allows_library(&self, library: &PistonMetaLibraries) -> bool {
+        library
+            .rules
+            .as_deref()
+            .map(|rules| self.allows_rules(rules))
+            .unwrap_or(true)
+    }
+
+    /// Resolves download descriptors for `library` when allowed under this context.
+    pub fn allowed_library_downloads<'a>(
+        &self,
+        library: &'a PistonMetaLibraries,
+    ) -> Result<Option<Cow<'a, PistonMetaLibrariesDownloads>>> {
+        if !self.allows_library(library) {
+            return Ok(None);
+        }
+        self.platform.library_downloads(library).map(Some)
+    }
+
+    /// Resolves version artifacts for `library` when its rules allow the current context.
+    pub fn allowed_version_artifacts(
+        &self,
+        library: &PistonMetaLibraries,
+    ) -> Result<Vec<PistonMetaLibrariesDownloadsArtifact>> {
+        if !self.allows_library(library) {
+            return Ok(Vec::new());
+        }
+        self.platform.library_version_artifacts(library)
+    }
+
+    /// Resolves native archive artifacts for `library` when its rules allow the current context.
+    pub fn allowed_native_source_artifacts(
+        &self,
+        library: &PistonMetaLibraries,
+    ) -> Result<Vec<PistonMetaLibrariesDownloadsArtifact>> {
+        if !self.allows_library(library) {
+            return Ok(Vec::new());
+        }
+        self.platform.library_native_source_artifacts(library)
     }
 }
 
@@ -48,6 +117,6 @@ pub trait PistonMetaRulesExt {
 
 impl PistonMetaRulesExt for [PistonMetaRuleArgumentRules] {
     fn are_allowed(&self, context: &VersionJsonRuleContext) -> bool {
-        self.iter().all(|rule| rule.is_allowed(context))
+        context.allows_rules(self)
     }
 }

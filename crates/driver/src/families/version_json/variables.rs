@@ -1,34 +1,67 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, path::Path};
 
-use super::classpath::classpath_separator;
+use elemental_core::auth::credential::{Credential, CredentialKind};
+use elemental_schema::mojang::piston::PistonMetaData;
+
+use super::classpath::{classpath_separator, join_classpath};
+
+/// Resolved absolute paths supplied when populating launch template variables.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct LaunchContextPaths<'a> {
+    pub(super) game_directory: &'a Path,
+    pub(super) assets_root: &'a Path,
+    pub(super) libraries_root: &'a Path,
+    pub(super) natives_directory: &'a Path,
+}
+
+/// Caller-supplied Quick Play placeholder overrides for Minecraft launch templates.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct QuickPlayVariables {
+    pub path: Option<String>,
+    pub singleplayer: Option<String>,
+    pub multiplayer: Option<String>,
+    pub realms: Option<String>,
+}
+
+/// Caller-supplied launch template variable overrides.
+///
+/// Build-time environment variables (paths, credentials, classpath, version metadata)
+/// are derived internally by [`super::builder::VersionJsonLaunchBuilder`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LaunchVariableOverrides {
+    pub client_id: Option<String>,
+    pub resolution: Option<(String, String)>,
+    pub launcher: Option<(String, String)>,
+    pub quick_play: Option<QuickPlayVariables>,
+}
 
 #[derive(Clone, Debug)]
 pub struct LauncherVariables {
-    pub auth_player_name: String,
-    pub version_name: String,
-    pub game_directory: String,
-    pub assets_root: String,
-    pub assets_index_name: String,
-    pub auth_uuid: String,
-    pub auth_access_token: String,
+    auth_player_name: String,
+    version_name: String,
+    game_directory: String,
+    assets_root: String,
+    assets_index_name: String,
+    auth_uuid: String,
+    auth_access_token: String,
     // Legacy 1.7-era launchers still expect this placeholder to be a JSON object string.
-    pub user_properties: String,
-    pub clientid: String,
-    pub auth_xuid: String,
-    pub user_type: UserType,
-    pub version_type: String,
-    pub resolution_width: String,
-    pub resolution_height: String,
-    pub quick_play_path: Option<String>,
-    pub quick_play_singleplayer: Option<String>,
-    pub quick_play_multiplayer: Option<String>,
-    pub quick_play_realms: Option<String>,
-    pub natives_directory: String,
-    pub launcher_name: String,
-    pub launcher_version: String,
-    pub library_directory: String,
-    pub classpath_separator: String,
-    pub classpath: String,
+    user_properties: String,
+    clientid: String,
+    auth_xuid: String,
+    user_type: UserType,
+    version_type: String,
+    resolution_width: String,
+    resolution_height: String,
+    quick_play_path: Option<String>,
+    quick_play_singleplayer: Option<String>,
+    quick_play_multiplayer: Option<String>,
+    quick_play_realms: Option<String>,
+    natives_directory: String,
+    launcher_name: String,
+    launcher_version: String,
+    library_directory: String,
+    classpath_separator: String,
+    classpath: String,
 }
 
 impl Default for LauncherVariables {
@@ -80,6 +113,71 @@ impl UserType {
 }
 
 impl LauncherVariables {
+    /// Builds launch template variables from caller-supplied overrides and framework defaults.
+    pub fn from_overrides(overrides: LaunchVariableOverrides) -> Self {
+        let mut variables = Self::default();
+        if let Some(client_id) = overrides.client_id {
+            variables.clientid = client_id;
+        }
+        if let Some((width, height)) = overrides.resolution {
+            variables.resolution_width = width;
+            variables.resolution_height = height;
+        }
+        if let Some((name, version)) = overrides.launcher {
+            variables.launcher_name = name;
+            variables.launcher_version = version;
+        }
+        if let Some(quick_play) = overrides.quick_play {
+            variables.quick_play_path = quick_play.path;
+            variables.quick_play_singleplayer = quick_play.singleplayer;
+            variables.quick_play_multiplayer = quick_play.multiplayer;
+            variables.quick_play_realms = quick_play.realms;
+        }
+        variables
+    }
+
+    pub(super) fn populate_launch_context(
+        &mut self,
+        metadata: &PistonMetaData,
+        credential: &Credential,
+        version_name: String,
+        paths: LaunchContextPaths<'_>,
+    ) {
+        if self.auth_player_name.is_empty() {
+            self.auth_player_name = credential.username.clone();
+        }
+        self.version_name = version_name;
+        self.game_directory = paths.game_directory.to_string_lossy().to_string();
+        self.assets_root = paths.assets_root.to_string_lossy().to_string();
+        self.assets_index_name = metadata.assets.clone();
+        self.auth_uuid = credential.uuid.clone();
+        self.auth_access_token = credential.access_token.clone();
+        self.user_type = match credential.kind {
+            CredentialKind::Legacy => UserType::Legacy,
+            CredentialKind::Mojang => UserType::Mojang,
+            CredentialKind::Msa => UserType::Msa,
+        };
+        if self.clientid.is_empty() {
+            self.clientid = credential.client_id.clone().unwrap_or_default();
+        }
+        if self.auth_xuid.is_empty() {
+            self.auth_xuid = credential.xuid.clone().unwrap_or_default();
+        }
+        self.version_type = metadata.release_type.clone();
+        self.library_directory = paths.libraries_root.to_string_lossy().to_string();
+        self.classpath_separator = classpath_separator().to_owned();
+        self.natives_directory = paths.natives_directory.to_string_lossy().to_string();
+    }
+
+    pub(super) fn apply_classpath(&mut self, entries: Vec<std::path::PathBuf>) {
+        self.classpath = join_classpath(
+            entries
+                .into_iter()
+                .map(|path| path.to_string_lossy().to_string())
+                .collect(),
+        );
+    }
+
     pub fn get(&self, key: &str) -> Option<&str> {
         Some(match key {
             "auth_player_name" => &self.auth_player_name,

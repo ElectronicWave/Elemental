@@ -308,6 +308,14 @@ pub(super) async fn detect_instance_addons(
     addons: &AddonRegistry,
     storage: &InstanceStorage,
 ) -> Result<Vec<InstalledAddon>> {
+    detect_instance_addons_with_probe(addons, storage, None).await
+}
+
+pub(super) async fn detect_instance_addons_with_probe(
+    addons: &AddonRegistry,
+    storage: &InstanceStorage,
+    probe: Option<&InstanceProbe>,
+) -> Result<Vec<InstalledAddon>> {
     let state = load_addon_state(storage).await?;
     let mut detected_addons = state
         .addons
@@ -319,13 +327,20 @@ pub(super) async fn detect_instance_addons(
         return Ok(detected_addons);
     }
 
-    let probe = InstanceProbe::collect(storage).await?;
+    let owned_probe;
+    let probe = match probe {
+        Some(probe) => probe,
+        None => {
+            owned_probe = InstanceProbe::collect(storage).await?;
+            &owned_probe
+        }
+    };
     for addon in addons.iter() {
         let descriptor = addon.descriptor();
         if detected_addons.iter().any(|item| item.id == descriptor.id) {
             continue;
         }
-        if let Some(detected) = addon.inspect(&probe).await? {
+        if let Some(detected) = addon.inspect(probe).await? {
             detected_addons.push(detected);
         }
     }

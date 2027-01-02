@@ -2,7 +2,6 @@ elemental_core::require_tls_backend!();
 
 pub mod account;
 mod addon;
-mod builder;
 pub mod cape;
 mod catalog;
 pub mod error;
@@ -23,7 +22,6 @@ pub use account::{
     DEFAULT_YGGDRASIL_SITE_METADATA_TTL, YggdrasilSiteId, YggdrasilSiteIndex, YggdrasilSiteMetadata,
 };
 pub use addon::{AddonRegistry, AddonSpec};
-pub use builder::LauncherBuilder;
 pub use cape::{CapeAsset, CapeEntry, CapeId, CapeStore, SelectedCape};
 pub use catalog::DriverCatalog;
 pub use elemental_addon::{
@@ -47,9 +45,9 @@ pub use elemental_core::auth::texture::{
 pub use elemental_core::http::{HttpClientConfig, HttpClientError, SwappableClient};
 pub use elemental_core::launcher::command::LaunchCommand;
 pub use elemental_driver::driver::PrepareStage;
-pub use elemental_infra::downloader::{DownloadProgress, DownloadSession};
+pub use elemental_infra::downloader::{DownloadProgress, DownloadSession, DownloadSessionBuilder};
 pub use error::{Error, Result};
-pub use launcher::{ActionScope, Launcher};
+pub use launcher::{ActionScope, Launcher, LauncherBuilder, LauncherEnv, LauncherEnvBuilder};
 pub use origin::DriverOrigins;
 pub use registration::{DriverRegistration, DriverRegistry};
 pub use request::{LaunchOptions, LaunchResolution, QuickPlayOptions, RuntimeOptions};

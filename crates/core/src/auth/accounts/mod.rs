@@ -50,7 +50,7 @@ impl std::fmt::Display for AccountId {
 }
 
 /// Persisted authentication state owned by one [`crate::auth::authorizers::Authorizer`].
-pub trait Account: Send + Sync + erased_serde::Serialize + Any {
+pub trait Account: Send + Sync + Any {
     fn account_id(&self) -> AccountId;
 
     fn authorizer_id(&self) -> &'static str;

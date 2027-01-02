@@ -123,7 +123,26 @@ fn serialize_json<V: Serialize>(value: &V) -> Result<String> {
 
 #[cfg(feature = "json")]
 fn deserialize_json<V: DeserializeOwned>(value: &str) -> Result<V> {
-    Ok(serde_json::from_str(value)?)
+    Ok(serde_json::from_slice(value.as_bytes())?)
+}
+
+async fn resolve_and_read<S, IO: PersistorIO<S>>(
+    scope: &Scope,
+    id: &str,
+    suffix: Option<String>,
+) -> Result<Option<S>> {
+    let path = scope.get_full_path(id, suffix).await?;
+    IO::read(path).await
+}
+
+async fn resolve_and_write<S, IO: PersistorIO<S>>(
+    scope: &Scope,
+    id: &str,
+    suffix: Option<String>,
+    data: S,
+) -> Result<()> {
+    let path = scope.get_full_path(id, suffix).await?;
+    IO::write(path, data).await
 }
 
 impl<V, S, D, IO, Ser, De> Persistor<V> for CustomPersistor<V, S, D, IO, Ser, De>
@@ -136,11 +155,7 @@ where
     S: AsRef<D>,
 {
     async fn load(&self) -> Result<Option<V>> {
-        let path = self
-            .scope
-            .get_full_path(&self.id, self.suffix.clone())
-            .await?;
-        let data = IO::read(path).await?;
+        let data = resolve_and_read::<S, IO>(&self.scope, &self.id, self.suffix.clone()).await?;
         match data {
             Some(d) => Ok(Some((self.de)(d.as_ref())?)),
             None => Ok(None),
@@ -149,12 +164,7 @@ where
 
     async fn save(&self, value: &V) -> Result<()> {
         let data = (self.ser)(value)?;
-        let path = self
-            .scope
-            .get_full_path(&self.id, self.suffix.clone())
-            .await?;
-        IO::write(path, data).await?;
-        Ok(())
+        resolve_and_write::<S, IO>(&self.scope, &self.id, self.suffix.clone(), data).await
     }
 }
 

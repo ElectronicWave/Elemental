@@ -24,7 +24,7 @@ use super::sites::{
 };
 use super::{
     index::{ACCOUNT_INDEX_VERSION, AccountIndex, AccountIndexStore, AccountRef},
-    registry::{AccountRegistry, encode_account},
+    registry::AccountRegistry,
 };
 use crate::error::{Error, Result};
 
@@ -125,11 +125,14 @@ impl AccountStore {
             account_id,
             authorizer: account.authorizer_id().to_owned(),
         };
-        self.provider(reference.account_id, &reference.authorizer)?;
-        let data = encode_account(account).map_err(|source| Error::AccountEncode {
-            account_id: reference.account_id,
-            authorizer: reference.authorizer.clone(),
-            source,
+        let provider = self.provider(reference.account_id, &reference.authorizer)?;
+        let data = provider.encode(account).map_err(|error| match error {
+            AuthError::AccountEncode { source } => Error::AccountEncode {
+                account_id: reference.account_id,
+                authorizer: reference.authorizer.clone(),
+                source,
+            },
+            other => Error::Auth(other),
         })?;
         let path = self.account_path(&reference).await?;
         tokio::fs::write(path, data).await?;

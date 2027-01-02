@@ -11,16 +11,14 @@ use elemental_core::{
     storage::Storage,
 };
 use elemental_driver::{
-    driver::{
-        Driver, DriverDescriptor, InstalledInstance, PrepareRequest, PrepareStage,
-        inspect_instances,
-    },
+    driver::{Driver, DriverDescriptor, InstalledInstance, PrepareRequest, PrepareStage},
     families::version_json::{
         GameStorage, InstanceStorage, PreparedVersionJsonInstance, SharedInstanceLayout,
         SharedRootLayout, VersionJsonGameStorageExt, read_base_metadata,
     },
 };
 use elemental_infra::downloader::DownloadSession;
+use tokio::task::JoinSet;
 
 use crate::{
     addon::AddonRegistry,
@@ -36,9 +34,11 @@ use crate::{
 };
 
 use super::addons::{
-    AddonPreparationContext, RequestedAddon, apply_requested_addons, detect_instance_addons,
-    ensure_required_hooks_registered,
+    AddonPreparationContext, RequestedAddon, apply_requested_addons,
+    detect_instance_addons_with_probe, ensure_required_hooks_registered,
 };
+
+const INSTANCE_INSPECT_CONCURRENCY: usize = 8;
 
 pub(super) struct PrepareSessionParams<'a> {
     instance_name: String,
@@ -122,16 +122,18 @@ impl<'a> LauncherServices<'a> {
         let storage = self.game_storage();
         let drivers = self.inspect_drivers()?;
         let driver_refs = driver_refs(&drivers);
-        let detected =
-            inspect_instances(&storage, self.instance_layout.clone(), &driver_refs).await?;
-        let mut instances = Vec::new();
+        let detected = InstalledInstance::detect_all_probed(
+            &storage,
+            self.instance_layout.clone(),
+            &driver_refs,
+        )
+        .await?;
+
+        let mut probed_instances = Vec::new();
         let mut failures = Vec::new();
         for result in detected {
             match result {
-                Ok(instance) => {
-                    let addons = detect_instance_addons(self.addons, &instance.storage).await?;
-                    instances.push(summarize_installed_instance(instance, addons));
-                }
+                Ok(probed) => probed_instances.push(probed),
                 Err(failure) => failures.push(InstanceInspectionFailure {
                     instance_name: failure.instance_name,
                     path: failure.path,
@@ -139,7 +141,49 @@ impl<'a> LauncherServices<'a> {
                 }),
             }
         }
-        instances.sort_by(|left, right| left.instance_name.cmp(&right.instance_name));
+
+        let mut iter = probed_instances.into_iter();
+        let mut addon_tasks = JoinSet::new();
+        for probed in iter.by_ref().take(INSTANCE_INSPECT_CONCURRENCY) {
+            let addons = self.addons.clone();
+            addon_tasks.spawn(async move {
+                let detected_addons = detect_instance_addons_with_probe(
+                    &addons,
+                    &probed.instance.storage,
+                    Some(&probed.probe),
+                )
+                .await?;
+                Ok::<_, Error>(summarize_installed_instance(
+                    probed.instance,
+                    detected_addons,
+                ))
+            });
+        }
+
+        let mut instances = Vec::new();
+        while let Some(joined) = addon_tasks.join_next().await {
+            if let Some(next_probed) = iter.next() {
+                let addons = self.addons.clone();
+                addon_tasks.spawn(async move {
+                    let detected_addons = detect_instance_addons_with_probe(
+                        &addons,
+                        &next_probed.instance.storage,
+                        Some(&next_probed.probe),
+                    )
+                    .await?;
+                    Ok::<_, Error>(summarize_installed_instance(
+                        next_probed.instance,
+                        detected_addons,
+                    ))
+                });
+            }
+            let instance = joined.map_err(|source| {
+                Error::Driver(elemental_driver::error::Error::BlockingTask(source))
+            })??;
+            instances.push(instance);
+        }
+
+        instances.sort_unstable_by(|left, right| left.instance_name.cmp(&right.instance_name));
         Ok(InspectReport {
             instances,
             failures,
@@ -151,10 +195,15 @@ impl<'a> LauncherServices<'a> {
         let drivers = self.inspect_drivers()?;
         let driver_refs = driver_refs(&drivers);
 
-        match InstalledInstance::detect(instance, &driver_refs).await? {
-            Some(installed) => {
-                let addons = detect_instance_addons(self.addons, &installed.storage).await?;
-                Ok(Some(summarize_installed_instance(installed, addons)))
+        match InstalledInstance::detect_probed(instance, &driver_refs).await? {
+            Some(probed) => {
+                let addons = detect_instance_addons_with_probe(
+                    self.addons,
+                    &probed.instance.storage,
+                    Some(&probed.probe),
+                )
+                .await?;
+                Ok(Some(summarize_installed_instance(probed.instance, addons)))
             }
             None => Ok(None),
         }

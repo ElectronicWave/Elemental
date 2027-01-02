@@ -17,6 +17,7 @@ pub use extensions::{PistonMetaDataExt, PistonMetaLibrariesExt, parse_argument_s
 pub use layout::{
     BaseInstanceLayout, BaseRootLayout, GameStorage, InstanceStorage, SharedInstanceLayout,
     SharedRootLayout, UnisolatedInstanceLayout, VersionJsonInstanceLayout, VersionJsonRootLayout,
+    VersionJsonRootStorage,
 };
 pub use patch::{
     MetadataPatch, MetadataPatchStepDiff, NamedMetadataPatch, PatchMode, PatchTrace,

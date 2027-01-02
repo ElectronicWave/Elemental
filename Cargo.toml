@@ -25,14 +25,9 @@ anyhow = { version = "1.0.104" }
 async-trait = "0.1.92"
 base64 = "0.23.1"
 dirs = { version = "7" }
-erased-serde = "0.4.11"
-futures = "0.3.34"
 hex = "0.4.3"
-jiff = { version = "1.0.0", features = ["serde"] }
 nidhogg = { version = "0.3.2", default-features = false }
 reqwest = { version = "0.13.1", default-features = false, features = [
-    "stream",
-    "http2",
     "system-proxy",
 ] }
 scc = { version = "3.4.8", features = ["serde"] }

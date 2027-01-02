@@ -2,7 +2,6 @@
 
 use elemental_core::http::{RequestBuilderExt, SwappableClient};
 use elemental_schema::maven::{MavenMetadataBody, MavenMetadataVersion, MavenMetadataVersioning};
-use quick_xml::{Reader, escape::unescape, events::Event};
 
 use crate::error::{Error, Result};
 
@@ -10,12 +9,14 @@ use super::{MavenCoordinate, validate_component};
 
 #[derive(Debug, thiserror::Error)]
 enum MavenXmlError {
-    #[error(transparent)]
-    Xml(#[from] quick_xml::Error),
-    #[error(transparent)]
-    Escape(#[from] quick_xml::escape::EscapeError),
+    #[error("malformed XML: {0}")]
+    Malformed(&'static str),
+    #[error("invalid XML entity '&{0};'")]
+    InvalidEntity(String),
     #[error("unexpected XML end tag </{0}>")]
     UnexpectedEndTag(String),
+    #[error("unclosed XML tag <{0}>")]
+    UnclosedTag(String),
     #[error("invalid integer '{value}' in <buildNumber>: {source}")]
     InvalidBuildNumber {
         value: String,
@@ -345,46 +346,150 @@ fn walk_xml(
     raw: &str,
     mut on_event: impl FnMut(XmlEvent<'_>) -> std::result::Result<(), MavenXmlError>,
 ) -> std::result::Result<(), MavenXmlError> {
-    let mut reader = Reader::from_str(raw);
-    reader.config_mut().trim_text(true);
+    let mut rest = raw.strip_prefix('\u{feff}').unwrap_or(raw);
     let mut path = Vec::<String>::new();
     let mut text = String::new();
 
-    loop {
-        match reader.read_event()? {
-            Event::Start(event) => {
-                path.push(event.local_name().as_ref().to_owned());
-                text.clear();
-                on_event(XmlEvent::Start(&path))?;
-            }
-            Event::Empty(event) => {
-                path.push(event.local_name().as_ref().to_owned());
-                text.clear();
-                on_event(XmlEvent::Start(&path))?;
-                on_event(XmlEvent::End(&path, ""))?;
-                path.pop();
-            }
-            Event::Text(event) => {
-                text.push_str(unescape(event.as_ref())?.as_ref());
-            }
-            Event::CData(event) => {
-                text.push_str(event.as_ref());
-            }
-            Event::End(event) => {
-                let local_name = event.local_name();
-                let tag = local_name.as_ref();
-                if path.last().is_none_or(|open| open.as_str() != tag) {
-                    return Err(MavenXmlError::UnexpectedEndTag(tag.to_owned()));
-                }
-                on_event(XmlEvent::End(&path, text.trim()))?;
-                text.clear();
-                path.pop();
-            }
-            Event::Eof => break,
-            _ => {}
+    while !rest.is_empty() {
+        let Some(lt) = rest.find('<') else {
+            append_unescaped(&mut text, rest)?;
+            break;
+        };
+
+        if lt > 0 {
+            append_unescaped(&mut text, &rest[..lt])?;
         }
+        rest = &rest[lt..];
+
+        if let Some(after) = rest.strip_prefix("<!--") {
+            let end = after
+                .find("-->")
+                .ok_or(MavenXmlError::Malformed("unterminated XML comment"))?;
+            rest = &after[end + 3..];
+            continue;
+        }
+        if let Some(after) = rest.strip_prefix("<![CDATA[") {
+            let end = after
+                .find("]]>")
+                .ok_or(MavenXmlError::Malformed("unterminated CDATA section"))?;
+            text.push_str(&after[..end]);
+            rest = &after[end + 3..];
+            continue;
+        }
+        if let Some(after) = rest.strip_prefix("<?") {
+            let end = after.find("?>").ok_or(MavenXmlError::Malformed(
+                "unterminated processing instruction",
+            ))?;
+            rest = &after[end + 2..];
+            continue;
+        }
+        if let Some(after) = rest.strip_prefix("<!") {
+            let end = find_tag_end(after)?;
+            rest = &after[end + 1..];
+            continue;
+        }
+        if let Some(after) = rest.strip_prefix("</") {
+            let end = after
+                .find('>')
+                .ok_or(MavenXmlError::Malformed("unterminated end tag"))?;
+            let raw_name = after[..end].trim();
+            if raw_name.is_empty() {
+                return Err(MavenXmlError::Malformed("empty end tag"));
+            }
+            let tag = xml_local_name(raw_name);
+            if path.last().is_none_or(|open| open.as_str() != tag) {
+                return Err(MavenXmlError::UnexpectedEndTag(tag.to_owned()));
+            }
+            on_event(XmlEvent::End(&path, text.trim()))?;
+            text.clear();
+            path.pop();
+            rest = &after[end + 1..];
+            continue;
+        }
+
+        let after = &rest[1..];
+        let end = find_tag_end(after)?;
+        let inside = &after[..end];
+        let self_closing = inside.trim_end().ends_with('/');
+        let name_region = inside.trim_start();
+        let name_end = name_region
+            .find(|ch: char| ch.is_ascii_whitespace() || ch == '/')
+            .unwrap_or(name_region.len());
+        let raw_name = &name_region[..name_end];
+        if raw_name.is_empty() {
+            return Err(MavenXmlError::Malformed("empty start tag"));
+        }
+
+        path.push(xml_local_name(raw_name).to_owned());
+        text.clear();
+        on_event(XmlEvent::Start(&path))?;
+        if self_closing {
+            on_event(XmlEvent::End(&path, ""))?;
+            path.pop();
+        }
+        rest = &after[end + 1..];
     }
 
+    if let Some(open) = path.pop() {
+        return Err(MavenXmlError::UnclosedTag(open));
+    }
+
+    Ok(())
+}
+
+fn find_tag_end(input: &str) -> std::result::Result<usize, MavenXmlError> {
+    let mut quote: Option<u8> = None;
+    for (index, byte) in input.bytes().enumerate() {
+        match quote {
+            Some(q) if byte == q => quote = None,
+            Some(_) => {}
+            None if byte == b'"' || byte == b'\'' => quote = Some(byte),
+            None if byte == b'>' => return Ok(index),
+            None => {}
+        }
+    }
+    Err(MavenXmlError::Malformed("unterminated tag"))
+}
+
+fn xml_local_name(name: &str) -> &str {
+    name.rsplit_once(':').map_or(name, |(_, local)| local)
+}
+
+fn append_unescaped(out: &mut String, input: &str) -> std::result::Result<(), MavenXmlError> {
+    let mut rest = input;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after = &rest[amp + 1..];
+        let semi = after
+            .find(';')
+            .ok_or(MavenXmlError::Malformed("unterminated XML entity"))?;
+        let entity = &after[..semi];
+        match entity {
+            "lt" => out.push('<'),
+            "gt" => out.push('>'),
+            "amp" => out.push('&'),
+            "quot" => out.push('"'),
+            "apos" => out.push('\''),
+            _ => {
+                let codepoint = if let Some(hex) = entity
+                    .strip_prefix("#x")
+                    .or_else(|| entity.strip_prefix("#X"))
+                {
+                    u32::from_str_radix(hex, 16).ok()
+                } else if let Some(dec) = entity.strip_prefix('#') {
+                    dec.parse::<u32>().ok()
+                } else {
+                    None
+                };
+                let ch = codepoint
+                    .and_then(char::from_u32)
+                    .ok_or_else(|| MavenXmlError::InvalidEntity(entity.to_owned()))?;
+                out.push(ch);
+            }
+        }
+        rest = &after[semi + 1..];
+    }
+    out.push_str(rest);
     Ok(())
 }
 
@@ -480,5 +585,27 @@ mod tests {
             decode_snapshot_metadata("<broken>", "https://example.invalid/meta.xml".to_owned()),
             Err(Error::DecodeMavenMetadata { .. })
         ));
+        assert!(decode_maven_metadata("<metadata><versioning></metadata>").is_err());
+    }
+
+    #[test]
+    fn handles_comments_cdata_namespaces_and_entities() {
+        let xml = r#"
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!-- comment with <ignored> -->
+            <m:metadata xmlns:m="http://example.invalid/ns" attr="a>b">
+              <m:versioning>
+                <m:versions>
+                  <m:version><![CDATA[1.0.0-alpha]]></m:version>
+                  <m:version>1.0.0&amp;rc&#49;</m:version>
+                </m:versions>
+              </m:versioning>
+            </m:metadata>
+        "#;
+        let parsed = decode_maven_metadata(xml).expect("valid xml with comments/cdata/ns/entities");
+        assert_eq!(
+            parsed.versioning.versions.version,
+            vec!["1.0.0-alpha", "1.0.0&rc1"]
+        );
     }
 }

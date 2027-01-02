@@ -14,7 +14,7 @@ use elemental::{
         runtime::providers::custom::new_custom_provider,
         runtime::providers::default_providers,
     },
-    launcher::{Launcher, PreparedInstance},
+    launcher::{Launcher, LauncherEnv, PreparedInstance},
 };
 
 use crate::config::{LaunchpadCommand, LaunchpadConfig};
@@ -33,9 +33,9 @@ pub async fn run(command: LaunchpadCommand) -> Result<()> {
 }
 
 async fn run_launch(config: LaunchpadConfig) -> Result<()> {
-    let launcher = build_launcher(&config)?;
+    let (env, launcher) = build_launcher(&config)?;
 
-    let (prepared, prepare_elapsed) = prepare_instance(&launcher, &config).await?;
+    let (prepared, prepare_elapsed) = prepare_instance(&env, &launcher, &config).await?;
 
     let account = OfflineAuthorizer {
         username: "Player".to_owned(),
@@ -57,20 +57,23 @@ async fn run_launch(config: LaunchpadConfig) -> Result<()> {
     .await
 }
 
-fn build_launcher(config: &LaunchpadConfig) -> Result<Launcher> {
+fn build_launcher(config: &LaunchpadConfig) -> Result<(LauncherEnv, Launcher)> {
     let mut providers = Vec::<Arc<dyn RuntimeProvider>>::new();
     if !config.runtime_paths.is_empty() {
         providers.push(Arc::new(new_custom_provider(config.runtime_paths.clone())?));
     }
     providers.extend(default_providers());
 
-    Ok(Launcher::builder()
+    let env = LauncherEnv::builder().runtime_providers(providers).build();
+    let launcher = Launcher::builder()
         .storage_root(config.storage_root.clone())
-        .runtime_providers(providers)
-        .build())
+        .env(env.clone())
+        .build();
+    Ok((env, launcher))
 }
 
 async fn prepare_instance(
+    env: &LauncherEnv,
     launcher: &Launcher,
     config: &LaunchpadConfig,
 ) -> Result<(PreparedInstance, Duration)> {
@@ -87,8 +90,8 @@ async fn prepare_instance(
         .await?;
         Ok((prepared, started_at.elapsed()))
     } else {
-        let session = launcher
-            .downloader()
+        let session = env
+            .downloader
             .session(format!("prepare {}", config.instance_name))
             .open()
             .await?;

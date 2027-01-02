@@ -1,10 +1,7 @@
 use elemental_infra::{SafeRelativePath, downloader::DownloadTask};
 use elemental_schema::mojang::piston::{PistonMetaLibraries, PistonMetaLibrariesDownloadsArtifact};
 
-use crate::{
-    error::Result,
-    families::version_json::{PistonMetaLibrariesExt, VersionJsonRootResource},
-};
+use crate::{error::Result, families::version_json::VersionJsonRootResource};
 
 use super::VersionJsonInstallPlanner;
 
@@ -13,10 +10,7 @@ impl VersionJsonInstallPlanner<'_> {
         &self,
         library: &PistonMetaLibraries,
     ) -> Result<Vec<DownloadTask>> {
-        if !library.is_allowed(&self.rule_context) {
-            return Ok(Vec::new());
-        }
-        let artifacts = library.version_artifacts(self.rule_context.platform())?;
+        let artifacts = self.rule_context.allowed_version_artifacts(library)?;
         artifacts
             .into_iter()
             .map(|artifact| self.plan_library_artifact_task(artifact))

@@ -10,17 +10,8 @@ license.workspace = true
 
 [features]
 default = ["http", "microsoft-auth", "tls-aws-lc"]
-http = ["dep:reqwest", "dep:serde_json"]
-microsoft-auth = [
-    "dep:base64",
-    "dep:minecraft-msa-auth",
-    "dep:oauth2",
-    "dep:oauth2-reqwest",
-    "dep:serde_json",
-    "http",
-    "reqwest/json",
-    "reqwest/multipart",
-]
+http = ["dep:reqwest"]
+microsoft-auth = ["dep:base64", "http", "reqwest/multipart"]
 tls-aws-lc = ["reqwest?/rustls", "nidhogg?/tls-aws-lc"]
 tls-rustls-no-provider = ["reqwest?/rustls-no-provider", "nidhogg?/tls-rustls-no-provider"]
 tls-native = ["reqwest?/native-tls", "nidhogg?/tls-native"]
@@ -32,16 +23,11 @@ offline-server = ["yggdrasil-auth", "nidhogg/server"]
 async-trait = { workspace = true }
 base64 = { workspace = true, optional = true }
 dirs = { workspace = true }
-erased-serde = { workspace = true }
-futures = { workspace = true }
 md-5 = "0.11.0"
-minecraft-msa-auth = { version = "0.5.0", optional = true }
 nidhogg = { workspace = true, optional = true }
-oauth2 = { version = "5.0.0", default-features = false, optional = true }
-oauth2-reqwest = { version = "0.1.0-alpha.3", optional = true }
 reqwest = { workspace = true, optional = true }
 serde = { workspace = true }
-serde_json = { workspace = true, optional = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

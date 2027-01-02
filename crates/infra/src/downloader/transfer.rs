@@ -1,12 +1,19 @@
-use std::{fmt, path::PathBuf, sync::Arc};
+use std::{
+    fmt,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
-use futures::StreamExt;
 use reqwest::{Response, header::HeaderMap};
 use tokio::{
     fs::File,
     io::{AsyncWriteExt, BufWriter},
 };
 use tokio_util::sync::CancellationToken;
+
+const PROGRESS_REPORT_BATCH_BYTES: usize = 128 * 1024;
+const PROGRESS_REPORT_INTERVAL: Duration = Duration::from_millis(50);
 
 use super::limits::BandwidthLimiter;
 use super::materializer::{Materializer, StagedDownload};
@@ -261,20 +268,23 @@ fn validate_content_length(response: &Response, task: &DownloadTask) -> Result<(
 }
 
 async fn write_response_stream(
-    response: Response,
+    mut response: Response,
     file: File,
     context: &TransferContext<'_>,
     task: &DownloadTask,
     validator: &mut StreamingValidator,
     mut on_received: impl FnMut(usize),
 ) -> Result<u64, TransferError> {
-    let mut stream = response.bytes_stream();
     let mut output = BufWriter::with_capacity(128 * 1024, file);
     let mut received_bytes: u64 = 0;
+    let mut pending_reported_bytes: usize = 0;
+    let mut last_report = Instant::now();
 
-    while let Some(item) = stream.next().await {
-        let data =
-            item.map_err(|error| TransferError::from_reqwest(DownloadPhase::Download, error))?;
+    while let Some(data) = response
+        .chunk()
+        .await
+        .map_err(|error| TransferError::from_reqwest(DownloadPhase::Download, error))?
+    {
         let chunk_bytes = u64::try_from(data.len()).unwrap_or(u64::MAX);
         let next_received_bytes = received_bytes.saturating_add(chunk_bytes);
         if let Some(expected_size) = task.expected_size()
@@ -294,11 +304,21 @@ async fn write_response_stream(
         context.global_limiter.throttle(data.len()).await;
         validator.update(&data);
         received_bytes = next_received_bytes;
-        on_received(data.len());
+        pending_reported_bytes = pending_reported_bytes.saturating_add(data.len());
+        if pending_reported_bytes >= PROGRESS_REPORT_BATCH_BYTES
+            || last_report.elapsed() >= PROGRESS_REPORT_INTERVAL
+        {
+            on_received(std::mem::take(&mut pending_reported_bytes));
+            last_report = Instant::now();
+        }
         output
             .write_all(&data)
             .await
             .map_err(|error| TransferError::new(DownloadPhase::Download, error.into()))?;
+    }
+
+    if pending_reported_bytes > 0 {
+        on_received(pending_reported_bytes);
     }
 
     output

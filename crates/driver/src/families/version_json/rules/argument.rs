@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use elemental_schema::mojang::piston::{OperatingSystem, PistonMetaRuleArgumentRules};
 
 use super::{OperatingSystemExt, PistonMetaRuleExt, VersionJsonPlatform, VersionJsonRuleContext};
@@ -24,31 +22,8 @@ impl OperatingSystemExt for OperatingSystem {
 
 impl PistonMetaRuleExt for PistonMetaRuleArgumentRules {
     fn is_allowed(&self, context: &VersionJsonRuleContext) -> bool {
-        let mut action = self.action == "allow";
-
-        if let Some(os) = &self.os
-            && !context.matches_os(os)
-        {
-            action = !action;
-        }
-
-        if let Some(features) = &self.features
-            && !features_are_satisfied(features, context)
-        {
-            action = !action;
-        }
-
-        action
+        context.allows_rule(self)
     }
-}
-
-fn features_are_satisfied(
-    features: &HashMap<String, bool>,
-    context: &VersionJsonRuleContext,
-) -> bool {
-    features
-        .iter()
-        .all(|(key, expected)| context.feature_enabled(key) == *expected)
 }
 
 fn matches_os_name(rule_name: &str, platform_name: &str) -> bool {

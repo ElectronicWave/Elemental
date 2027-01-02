@@ -72,3 +72,32 @@ where
     }
     Ok(instances)
 }
+
+pub(super) fn instances_in<L, VL>(
+    storage: &Storage<L>,
+    root: &Path,
+    version_layout: &VL,
+) -> Result<Vec<Storage<VL, Storage<L>>>>
+where
+    L: VersionJsonRootLayout + Clone,
+    VL: VersionJsonInstanceLayout + Clone,
+{
+    let mut instances = Vec::new();
+    for entry in root.read_dir()? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let file_name = entry.file_name();
+        let name = file_name.to_string_lossy();
+        let instance_dir = helpers::instance_root(storage, name.as_ref())?;
+        if helpers::instance_ready(&instance_dir, Some(&storage.path), version_layout)? {
+            instances.push(Storage::with_parent(
+                instance_dir,
+                storage.clone(),
+                version_layout.clone(),
+            ));
+        }
+    }
+    Ok(instances)
+}

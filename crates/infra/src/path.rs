@@ -103,14 +103,16 @@ fn is_windows_reserved_name(segment: &str) -> bool {
     let stem = segment
         .split_once('.')
         .map_or(segment, |(stem, _extension)| stem)
-        .trim()
-        .to_ascii_uppercase();
+        .trim();
 
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CLOCK$")
-        || stem
-            .strip_prefix("COM")
-            .or_else(|| stem.strip_prefix("LPT"))
-            .is_some_and(|suffix| suffix.len() == 1 && suffix.as_bytes()[0].is_ascii_digit())
+    stem.eq_ignore_ascii_case("CON")
+        || stem.eq_ignore_ascii_case("PRN")
+        || stem.eq_ignore_ascii_case("AUX")
+        || stem.eq_ignore_ascii_case("NUL")
+        || stem.eq_ignore_ascii_case("CLOCK$")
+        || (stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit()
+            && (stem[..3].eq_ignore_ascii_case("COM") || stem[..3].eq_ignore_ascii_case("LPT")))
 }
 
 #[cfg(test)]

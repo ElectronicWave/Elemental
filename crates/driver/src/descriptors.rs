@@ -1,5 +1,3 @@
-use std::str::FromStr;
-
 use crate::error::{Error, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,7 +82,7 @@ pub const ALL_DRIVERS: &[DriverDescriptor] = &[
     VANILLA_DRIVER,
 ];
 
-/// Resolves a known driver descriptor by its stable id.
+/// Resolves a known built-in driver descriptor by its stable id.
 pub fn from_id(id: &str) -> Option<DriverDescriptor> {
     ALL_DRIVERS
         .iter()
@@ -92,26 +90,7 @@ pub fn from_id(id: &str) -> Option<DriverDescriptor> {
         .find(|descriptor| descriptor.id == id)
 }
 
-impl TryFrom<&str> for DriverDescriptor {
-    type Error = Error;
-
-    fn try_from(id: &str) -> Result<Self> {
-        from_id(id).ok_or_else(|| Error::UnsupportedDriver { id: id.to_owned() })
-    }
-}
-
-impl TryFrom<String> for DriverDescriptor {
-    type Error = Error;
-
-    fn try_from(id: String) -> Result<Self> {
-        Self::try_from(id.as_str())
-    }
-}
-
-impl FromStr for DriverDescriptor {
-    type Err = Error;
-
-    fn from_str(id: &str) -> Result<Self> {
-        Self::try_from(id)
-    }
+/// Resolves a known built-in driver descriptor by id or returns [`Error::UnsupportedDriver`].
+pub fn require_builtin(id: &str) -> Result<DriverDescriptor> {
+    from_id(id).ok_or_else(|| Error::UnsupportedDriver { id: id.to_owned() })
 }

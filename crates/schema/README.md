@@ -70,7 +70,7 @@ The models keep upstream names through `#[serde(rename = "...")]`. Fields that
 are absent in older or newer manifests use `Option` or `#[serde(default)]` where
 the launcher can continue without them.
 
-Mojang version manifest timestamps are represented as `jiff::Timestamp`.
+Mojang version manifest timestamps are represented as ISO-8601 `String` values.
 Installers, loader metadata, and version documents are available as owned
 types that can be persisted or transformed without retaining the source JSON.
 

@@ -1,6 +1,9 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, fmt};
 
-use serde::Deserialize;
+use serde::{
+    Deserialize, Deserializer,
+    de::{MapAccess, Visitor},
+};
 
 mod release;
 
@@ -55,12 +58,48 @@ pub(super) enum LiteLoaderRepositoryStream {
     Snapshot,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone)]
 pub(super) struct LiteLoaderManifestSnapshots {
-    #[serde(default)]
     pub(super) libraries: Vec<LiteLoaderManifestLibrary>,
-    #[serde(flatten)]
     pub(super) packages: HashMap<String, HashMap<String, LiteLoaderManifestBuild>>,
+}
+
+impl<'de> Deserialize<'de> for LiteLoaderManifestSnapshots {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct SnapshotsVisitor;
+
+        impl<'de> Visitor<'de> for SnapshotsVisitor {
+            type Value = LiteLoaderManifestSnapshots;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a LiteLoader snapshots object")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                let mut libraries = Vec::new();
+                let mut packages = HashMap::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    if key == "libraries" {
+                        libraries = map.next_value()?;
+                    } else {
+                        packages.insert(key, map.next_value()?);
+                    }
+                }
+                Ok(LiteLoaderManifestSnapshots {
+                    libraries,
+                    packages,
+                })
+            }
+        }
+
+        deserializer.deserialize_map(SnapshotsVisitor)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

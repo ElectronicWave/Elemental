@@ -173,7 +173,7 @@ pub enum Error {
     DownloadInstaller {
         family_name: String,
         #[source]
-        source: elemental_infra::error::Error,
+        source: Box<elemental_infra::error::Error>,
     },
 
     #[error("read {family_name} install_profile.json from installer failed")]
@@ -216,7 +216,7 @@ pub enum Error {
     DownloadInstallerProfileLibraries {
         family_name: String,
         #[source]
-        source: elemental_infra::error::Error,
+        source: Box<elemental_infra::error::Error>,
     },
 
     #[error(
@@ -276,7 +276,7 @@ pub enum Error {
     ReadRiftProfile {
         asset_name: String,
         #[source]
-        source: elemental_infra::error::Error,
+        source: Box<elemental_infra::error::Error>,
     },
 
     #[error("decode embedded Rift profile failed")]

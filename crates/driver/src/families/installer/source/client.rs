@@ -19,7 +19,7 @@ use crate::{
         installer::{
             InstallerArtifact, MavenEndpoints, MavenInstallerSpec, build_installer_artifact,
         },
-        version_json::GameStorage,
+        version_json::VersionJsonRootStorage,
     },
     loader_version::LoaderVersionId,
     url::OriginPolicy,
@@ -93,7 +93,7 @@ impl InstallerMavenSource {
 
     pub fn installer_artifact(
         &self,
-        game_storage: &GameStorage,
+        root_storage: &(impl VersionJsonRootStorage + ?Sized),
         game_version: &MinecraftVersionId,
         loader_version: &LoaderVersionId,
     ) -> Result<InstallerArtifact> {
@@ -102,7 +102,7 @@ impl InstallerMavenSource {
             .installer_artifact_spec(game_version, loader_version)?;
 
         build_installer_artifact(
-            game_storage,
+            root_storage,
             spec.coordinate,
             spec.download_url,
             spec.relative_path,

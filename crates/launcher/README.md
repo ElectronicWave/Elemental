@@ -182,7 +182,8 @@ the launcher finishes and validates the session after preparation:
 
 ```rust
 let session = launcher
-    .downloader()
+    .env()
+    .downloader
     .session("prepare Vanilla-1.20.1")
     .open()
     .await?;
@@ -212,7 +213,8 @@ scope for finishing and validation:
 
 ```rust
 let session = launcher
-    .downloader()
+    .env()
+    .downloader
     .session("prepare Vanilla-1.20.1")
     .parallelism(8)
     .open()
@@ -420,7 +422,7 @@ impl Layout<VersionJsonRootResource> for SharedLibrariesRoot {
         &self,
         root: &Path,
         parent: Option<&Path>,
-        resource: VersionJsonRootResource,
+        resource: &VersionJsonRootResource,
     ) -> Option<PathBuf> {
         match resource {
             VersionJsonRootResource::Libraries(relative) => {
@@ -480,7 +482,7 @@ impl Layout<VersionJsonInstanceResource> for HostInstanceLayout {
         &self,
         root: &Path,
         parent: Option<&Path>,
-        resource: VersionJsonInstanceResource,
+        resource: &VersionJsonInstanceResource,
     ) -> Option<PathBuf> {
         match resource {
             VersionJsonInstanceResource::GameDir => parent.map(Path::to_path_buf),
@@ -494,9 +496,9 @@ impl Layout<HostResource> for HostInstanceLayout {
         &self,
         root: &Path,
         parent: Option<&Path>,
-        resource: HostResource,
+        resource: &HostResource,
     ) -> Option<PathBuf> {
-        let game_dir = self.get_resource(root, parent, VersionJsonInstanceResource::GameDir)?;
+        let game_dir = self.get_resource(root, parent, &VersionJsonInstanceResource::GameDir)?;
         match resource {
             HostResource::Screenshots => Some(game_dir.join("screenshots")),
             HostResource::Mods => Some(game_dir.join("mods")),
@@ -522,7 +524,7 @@ let launcher = Launcher::builder()
     .runtime_providers(default_providers())
     .build();
 
-for runtime in launcher.runtime_resolver().distributions().await {
+for runtime in launcher.env().runtime_resolver.distributions().await {
     println!("{}", runtime.executable().display());
 }
 ```
@@ -539,7 +541,7 @@ upstream path suffix:
 
 ```rust
 use elemental_driver::drivers::{
-    fabric::source::FabricOrigin,
+    fabric::FabricOrigin,
     vanilla::source::VanillaOrigin,
 };
 use elemental_launcher::Launcher;

@@ -1,5 +1,6 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
+    fmt,
     sync::Mutex,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -7,7 +8,10 @@ use std::{
 pub use elemental_core::auth::providers::yggdrasil::YggdrasilSiteId;
 use elemental_core::{
     auth::{
-        accounts::{AccountId, yggdrasil::Meta},
+        accounts::{
+            AccountId,
+            yggdrasil::{Meta, ServerMeta},
+        },
         providers::yggdrasil::fetch_site_metadata_with_client,
     },
     http::SwappableClient,
@@ -18,7 +22,11 @@ use elemental_shared::{
     scope::Scope,
     store::{Store, StoreLoader},
 };
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize, Deserializer, Serialize, Serializer,
+    de::{self, IgnoredAny, MapAccess, Visitor},
+    ser::SerializeStruct,
+};
 use tokio::sync::watch;
 
 use crate::error::Result;
@@ -27,12 +35,77 @@ pub const DEFAULT_YGGDRASIL_SITE_METADATA_TTL: Duration = Duration::from_secs(60
 
 const YGGDRASIL_SITE_INDEX_VERSION: usize = 1;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct YggdrasilSiteMetadata {
-    #[serde(flatten)]
     pub meta: Meta,
     /// Unix timestamp (seconds) when this snapshot was fetched.
     pub fetched_at: u64,
+}
+
+impl Serialize for YggdrasilSiteMetadata {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let mut state = serializer.serialize_struct("YggdrasilSiteMetadata", 4)?;
+        state.serialize_field("meta", &self.meta.meta)?;
+        state.serialize_field("skinDomains", &self.meta.skin_domains)?;
+        state.serialize_field("signaturePublickey", &self.meta.signature_public_key)?;
+        state.serialize_field("fetched_at", &self.fetched_at)?;
+        state.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for YggdrasilSiteMetadata {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct SiteMetadataVisitor;
+
+        impl<'de> Visitor<'de> for SiteMetadataVisitor {
+            type Value = YggdrasilSiteMetadata;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a Yggdrasil site metadata object")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> std::result::Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                let mut meta: Option<ServerMeta> = None;
+                let mut skin_domains: Option<Vec<String>> = None;
+                let mut signature_public_key: Option<String> = None;
+                let mut fetched_at: Option<u64> = None;
+
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "meta" => meta = Some(map.next_value()?),
+                        "skinDomains" => skin_domains = Some(map.next_value()?),
+                        "signaturePublickey" => signature_public_key = Some(map.next_value()?),
+                        "fetched_at" => fetched_at = Some(map.next_value()?),
+                        _ => {
+                            let _ = map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+
+                let fetched_at =
+                    fetched_at.ok_or_else(|| de::Error::missing_field("fetched_at"))?;
+                Ok(YggdrasilSiteMetadata {
+                    meta: Meta {
+                        meta: meta.unwrap_or_default(),
+                        skin_domains: skin_domains.unwrap_or_default(),
+                        signature_public_key: signature_public_key.unwrap_or_default(),
+                    },
+                    fetched_at,
+                })
+            }
+        }
+
+        deserializer.deserialize_map(SiteMetadataVisitor)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

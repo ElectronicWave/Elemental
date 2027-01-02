@@ -7,7 +7,7 @@ use std::{
 use crate::storage::error::{Error, Result};
 
 pub trait Layout<R>: Send + Sync {
-    fn get_resource(&self, root: &Path, parent: Option<&Path>, resource: R) -> Option<PathBuf>;
+    fn get_resource(&self, root: &Path, parent: Option<&Path>, resource: &R) -> Option<PathBuf>;
 
     fn name(&self) -> &'static str {
         std::any::type_name::<Self>()
@@ -17,11 +17,10 @@ pub trait Layout<R>: Send + Sync {
     where
         R: Debug,
     {
-        let resource_name = format!("{resource:?}");
-        self.get_resource(root, parent, resource)
+        self.get_resource(root, parent, &resource)
             .ok_or_else(|| Error::ResourceNotFound {
                 layout: self.name(),
-                resource: resource_name,
+                resource: format!("{resource:?}"),
                 root: root.to_path_buf(),
             })
     }
@@ -40,7 +39,7 @@ pub trait Layoutable<L> {
         L: Layout<R>,
     {
         self.layout()
-            .get_resource(self.root_path(), self.parent_path(), resource)
+            .get_resource(self.root_path(), self.parent_path(), &resource)
     }
 
     fn try_get_resource<R>(&self, resource: R) -> Result<PathBuf>
@@ -61,7 +60,12 @@ pub trait Layoutable<L> {
 }
 
 impl Layout<()> for () {
-    fn get_resource(&self, _root: &Path, _parent: Option<&Path>, _resource: ()) -> Option<PathBuf> {
+    fn get_resource(
+        &self,
+        _root: &Path,
+        _parent: Option<&Path>,
+        _resource: &(),
+    ) -> Option<PathBuf> {
         None
     }
 
@@ -71,7 +75,7 @@ impl Layout<()> for () {
 }
 
 impl<R, L: Layout<R> + ?Sized> Layout<R> for &L {
-    fn get_resource(&self, root: &Path, parent: Option<&Path>, resource: R) -> Option<PathBuf> {
+    fn get_resource(&self, root: &Path, parent: Option<&Path>, resource: &R) -> Option<PathBuf> {
         (**self).get_resource(root, parent, resource)
     }
 
@@ -81,7 +85,7 @@ impl<R, L: Layout<R> + ?Sized> Layout<R> for &L {
 }
 
 impl<R, L: Layout<R> + ?Sized> Layout<R> for Arc<L> {
-    fn get_resource(&self, root: &Path, parent: Option<&Path>, resource: R) -> Option<PathBuf> {
+    fn get_resource(&self, root: &Path, parent: Option<&Path>, resource: &R) -> Option<PathBuf> {
         (**self).get_resource(root, parent, resource)
     }
 

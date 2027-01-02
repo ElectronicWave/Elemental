@@ -12,7 +12,7 @@ use crate::{
     error::Result,
     families::version_json::{
         InstanceStorage, VersionJsonInstanceResource, VersionJsonRootResource,
-        VersionJsonRuleContext, extensions::PistonMetaLibrariesExt,
+        VersionJsonRuleContext,
     },
 };
 
@@ -40,12 +40,10 @@ pub fn resolve_classpath(
 ) -> Result<Vec<PathBuf>> {
     let mut classpath = Vec::new();
 
-    for library in metadata
-        .libraries
-        .iter()
-        .filter(|library| library.is_allowed(rule_context))
-    {
-        let downloads = library.downloads()?;
+    for library in &metadata.libraries {
+        let Some(downloads) = rule_context.allowed_library_downloads(library)? else {
+            continue;
+        };
         let Some(artifact) = downloads.artifact.as_ref() else {
             continue;
         };

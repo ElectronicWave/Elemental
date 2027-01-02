@@ -26,7 +26,7 @@ tls-native-vendored = [
     "elemental-infra/tls-native-vendored",
     "reqwest/native-tls-vendored",
 ]
-maven-xml = ["dep:quick-xml"]
+maven-xml = []
 driver-all = [
     "fabric",
     "legacyfabric",
@@ -55,8 +55,6 @@ elemental-core = { path = "../core", version = "0.3.0", default-features = false
 elemental-infra = { path = "../infra", version = "0.3.0", default-features = false }
 elemental-schema = { path = "../schema", version = "0.3.0" }
 elemental-shared = { path = "../shared", version = "0.3.0" }
-futures = { workspace = true }
-quick-xml = { version = "0.43.0", default-features = false, optional = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

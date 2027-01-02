@@ -1,11 +1,9 @@
-use std::path::Path;
-
 use elemental_schema::forge::ForgeInstallerProfile;
 use serde_json::value::RawValue;
 
 use crate::{
     error::{Error, Result},
-    families::installer::InstallerArchive,
+    families::installer::archive::OpenedInstallerArchive,
 };
 
 use super::{InstallerPersistedState, InstallerStatePaths};
@@ -49,8 +47,8 @@ impl InstallerStatePaths {
     }
 }
 
-pub(crate) fn read_embedded_version<P: AsRef<Path>>(
-    archive: &InstallerArchive<P>,
+pub(crate) fn read_embedded_version(
+    archive: &mut OpenedInstallerArchive<'_, '_>,
     install_profile: &ForgeInstallerProfile,
     family_name: &str,
 ) -> Result<Option<Box<RawValue>>> {

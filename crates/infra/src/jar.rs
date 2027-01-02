@@ -16,6 +16,36 @@ use std::{
     path::Component,
 };
 
+trait ReadSeek: Read + Seek {}
+impl<T: Read + Seek> ReadSeek for T {}
+
+pub struct OpenedJar<'a> {
+    archive: ZipArchive<&'a mut dyn ReadSeek>,
+}
+
+impl OpenedJar<'_> {
+    pub fn by_name_bytes(&mut self, name: &str) -> Result<Vec<u8>> {
+        read_entry_bytes(&mut self.archive, name)
+    }
+
+    pub fn by_name_string(&mut self, name: &str) -> Result<String> {
+        Ok(String::from_utf8(self.by_name_bytes(name)?)?)
+    }
+
+    pub fn extract_prefixed_blocking(&mut self, prefix: &str, dest: &Path) -> Result<Vec<PathBuf>> {
+        let normalized_prefix = PathBuf::from(prefix.trim_matches('/'));
+        extract_archive_entries(&mut self.archive, dest, &mut |relative_path| {
+            let Ok(stripped) = relative_path.strip_prefix(&normalized_prefix) else {
+                return None;
+            };
+            if stripped.as_os_str().is_empty() {
+                return None;
+            }
+            Some(stripped.to_path_buf())
+        })
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct JarFile<P: AsRef<Path>> {
     path: P,
@@ -31,19 +61,20 @@ impl<P: AsRef<Path>> JarFile<P> {
         Self { path }
     }
 
+    pub fn with_open_blocking<T>(
+        &self,
+        operation: impl FnOnce(&mut OpenedJar<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let mut file = File::open(self.path.as_ref())?;
+        let reader: &mut dyn ReadSeek = &mut file;
+        let mut opened = OpenedJar {
+            archive: ZipArchive::new(reader)?,
+        };
+        operation(&mut opened)
+    }
+
     pub fn extract_blocking<S: AsRef<OsStr> + ?Sized>(&self, dest: &S) -> Result<()> {
-        let file = File::open(&self.path)?;
-        let mut archive = ZipArchive::new(file)?;
-        let destination = Path::new(dest);
-        extract_entries_blocking(&mut archive, destination, |relative_path| {
-            if relative_path.starts_with("META-INF") {
-                return None;
-            }
-
-            Some(relative_path.to_path_buf())
-        })?;
-
-        Ok(())
+        extract_blocking_path(self.path.as_ref(), Path::new(dest))
     }
 
     pub fn extract_missing_blocking<S, F>(&self, dest: &S, include: F) -> Result<Vec<PathBuf>>
@@ -51,25 +82,11 @@ impl<P: AsRef<Path>> JarFile<P> {
         S: AsRef<OsStr> + ?Sized,
         F: Fn(&Path) -> bool,
     {
-        let file = File::open(&self.path)?;
-        let mut archive = ZipArchive::new(file)?;
-        let destination = Path::new(dest);
-        extract_entries_blocking(&mut archive, destination, |relative_path| {
-            if !include(relative_path) {
-                return None;
-            }
-
-            if destination.join(relative_path).symlink_metadata().is_ok() {
-                return None;
-            }
-
-            Some(relative_path.to_path_buf())
-        })
+        extract_missing_blocking_path(self.path.as_ref(), Path::new(dest), &include)
     }
 
     pub fn by_name_bytes(&self, name: &str) -> Result<Vec<u8>> {
-        let file = File::open(&self.path)?;
-        read_archive_entry_bytes(file, name)
+        by_name_bytes_path(self.path.as_ref(), name)
     }
 
     pub fn by_name_string(&self, name: &str) -> Result<String> {
@@ -77,31 +94,18 @@ impl<P: AsRef<Path>> JarFile<P> {
     }
 
     pub fn extract_prefixed_blocking(&self, prefix: &str, dest: &Path) -> Result<Vec<PathBuf>> {
-        let file = File::open(&self.path)?;
-        let mut archive = ZipArchive::new(file)?;
-        let normalized_prefix = PathBuf::from(prefix.trim_matches('/'));
-
-        extract_entries_blocking(&mut archive, dest, |relative_path| {
-            let Ok(stripped) = relative_path.strip_prefix(&normalized_prefix) else {
-                return None;
-            };
-
-            if stripped.as_os_str().is_empty() {
-                return None;
-            }
-
-            Some(stripped.to_path_buf())
-        })
+        extract_prefixed_blocking_path(self.path.as_ref(), prefix, dest)
     }
 
     pub async fn extract_prefixed(&self, prefix: &str, dest: &Path) -> Result<Vec<PathBuf>>
     where
         P: Clone + Send + 'static,
     {
-        let jar = self.clone();
+        let path = self.path.as_ref().to_path_buf();
         let prefix = prefix.to_owned();
         let dest = dest.to_path_buf();
-        tokio::task::spawn_blocking(move || jar.extract_prefixed_blocking(&prefix, &dest)).await?
+        tokio::task::spawn_blocking(move || extract_prefixed_blocking_path(&path, &prefix, &dest))
+            .await?
     }
 }
 
@@ -111,7 +115,8 @@ impl<'a> JarBytes<'a> {
     }
 
     pub fn by_name_bytes(&self, name: &str) -> Result<Vec<u8>> {
-        read_archive_entry_bytes(Cursor::new(self.bytes), name)
+        let mut cursor = Cursor::new(self.bytes);
+        read_archive_entry_bytes(&mut cursor, name)
     }
 
     pub fn by_name_string(&self, name: &str) -> Result<String> {
@@ -119,25 +124,78 @@ impl<'a> JarBytes<'a> {
     }
 }
 
-fn read_archive_entry_bytes<R>(reader: R, name: &str) -> Result<Vec<u8>>
-where
-    R: Read + Seek,
-{
+fn extract_blocking_path(path: &Path, destination: &Path) -> Result<()> {
+    let mut file = File::open(path)?;
+    extract_entries_blocking(&mut file, destination, &mut |relative_path| {
+        if relative_path.starts_with("META-INF") {
+            return None;
+        }
+        Some(relative_path.to_path_buf())
+    })?;
+    Ok(())
+}
+
+fn extract_missing_blocking_path(
+    path: &Path,
+    destination: &Path,
+    include: &dyn Fn(&Path) -> bool,
+) -> Result<Vec<PathBuf>> {
+    let mut file = File::open(path)?;
+    extract_entries_blocking(&mut file, destination, &mut |relative_path| {
+        if !include(relative_path) {
+            return None;
+        }
+        if destination.join(relative_path).symlink_metadata().is_ok() {
+            return None;
+        }
+        Some(relative_path.to_path_buf())
+    })
+}
+
+fn extract_prefixed_blocking_path(path: &Path, prefix: &str, dest: &Path) -> Result<Vec<PathBuf>> {
+    let mut file = File::open(path)?;
+    let normalized_prefix = PathBuf::from(prefix.trim_matches('/'));
+    extract_entries_blocking(&mut file, dest, &mut |relative_path| {
+        let Ok(stripped) = relative_path.strip_prefix(&normalized_prefix) else {
+            return None;
+        };
+        if stripped.as_os_str().is_empty() {
+            return None;
+        }
+        Some(stripped.to_path_buf())
+    })
+}
+
+fn by_name_bytes_path(path: &Path, name: &str) -> Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    read_archive_entry_bytes(&mut file, name)
+}
+
+fn read_archive_entry_bytes(reader: &mut dyn ReadSeek, name: &str) -> Result<Vec<u8>> {
     let mut archive = ZipArchive::new(reader)?;
-    let mut data = vec![];
+    read_entry_bytes(&mut archive, name)
+}
+
+fn read_entry_bytes(archive: &mut ZipArchive<&mut dyn ReadSeek>, name: &str) -> Result<Vec<u8>> {
+    let mut data = Vec::new();
     archive.by_name(name)?.read_to_end(&mut data)?;
     Ok(data)
 }
 
-fn extract_entries_blocking<R, F>(
-    archive: &mut ZipArchive<R>,
+fn extract_entries_blocking(
+    reader: &mut dyn ReadSeek,
     dest: &Path,
-    resolve_output_path: F,
-) -> Result<Vec<PathBuf>>
-where
-    R: Read + Seek,
-    F: Fn(&Path) -> Option<PathBuf>,
-{
+    resolve_output_path: &mut dyn FnMut(&Path) -> Option<PathBuf>,
+) -> Result<Vec<PathBuf>> {
+    let mut archive = ZipArchive::new(reader)?;
+    extract_archive_entries(&mut archive, dest, resolve_output_path)
+}
+
+fn extract_archive_entries(
+    archive: &mut ZipArchive<&mut dyn ReadSeek>,
+    dest: &Path,
+    resolve_output_path: &mut dyn FnMut(&Path) -> Option<PathBuf>,
+) -> Result<Vec<PathBuf>> {
     let mut extracted = Vec::new();
 
     for index in 0..archive.len() {
@@ -178,7 +236,7 @@ where
 }
 
 #[cfg(unix)]
-fn extract_symlink_entry<R: Read>(entry: &mut R, dest: &Path, output_path: &Path) -> Result<()> {
+fn extract_symlink_entry(entry: &mut dyn Read, dest: &Path, output_path: &Path) -> Result<()> {
     let mut target_bytes = Vec::new();
     entry.read_to_end(&mut target_bytes)?;
     let target = OsString::from_vec(target_bytes);
@@ -204,7 +262,7 @@ fn extract_symlink_entry<R: Read>(entry: &mut R, dest: &Path, output_path: &Path
 }
 
 #[cfg(not(unix))]
-fn extract_symlink_entry<R: Read>(_entry: &mut R, _dest: &Path, _output_path: &Path) -> Result<()> {
+fn extract_symlink_entry(_entry: &mut dyn Read, _dest: &Path, _output_path: &Path) -> Result<()> {
     Ok(())
 }
 

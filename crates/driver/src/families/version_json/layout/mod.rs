@@ -4,7 +4,10 @@ use std::{
     sync::Arc,
 };
 
-use elemental_core::storage::{Storage, layout::Layout};
+use elemental_core::storage::{
+    Storage, StorageParent,
+    layout::{Layout, Layoutable},
+};
 
 use super::resource::{VersionJsonInstanceResource, VersionJsonRootResource};
 
@@ -64,7 +67,7 @@ impl Layout<VersionJsonRootResource> for SharedRootLayout {
         &self,
         root: &Path,
         parent: Option<&Path>,
-        resource: VersionJsonRootResource,
+        resource: &VersionJsonRootResource,
     ) -> Option<PathBuf> {
         self.0.get_resource(root, parent, resource)
     }
@@ -106,13 +109,43 @@ impl Layout<VersionJsonInstanceResource> for SharedInstanceLayout {
         &self,
         root: &Path,
         parent: Option<&Path>,
-        resource: VersionJsonInstanceResource,
+        resource: &VersionJsonInstanceResource,
     ) -> Option<PathBuf> {
         self.0.get_resource(root, parent, resource)
     }
 
     fn name(&self) -> &'static str {
         self.0.name()
+    }
+}
+
+/// Resolves game-root resources from either a [`GameStorage`] or an [`InstanceStorage`].
+pub trait VersionJsonRootStorage {
+    fn try_get_root_resource(
+        &self,
+        resource: VersionJsonRootResource,
+    ) -> elemental_core::storage::Result<PathBuf>;
+}
+
+impl<L: VersionJsonRootLayout> VersionJsonRootStorage for Storage<L> {
+    fn try_get_root_resource(
+        &self,
+        resource: VersionJsonRootResource,
+    ) -> elemental_core::storage::Result<PathBuf> {
+        self.try_get_resource(resource)
+    }
+}
+
+impl<L, PL, PP> VersionJsonRootStorage for Storage<L, Storage<PL, PP>>
+where
+    PL: VersionJsonRootLayout,
+    PP: StorageParent,
+{
+    fn try_get_root_resource(
+        &self,
+        resource: VersionJsonRootResource,
+    ) -> elemental_core::storage::Result<PathBuf> {
+        self.try_get_parent_resource(resource)
     }
 }
 

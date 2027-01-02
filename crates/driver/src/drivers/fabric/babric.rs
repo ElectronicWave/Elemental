@@ -1,11 +1,8 @@
-use super::common::FlavorBehavior;
 use crate::families::version_json::{LibraryReplacementFamily, ProfileMergeBehavior};
 
 pub(super) static BEHAVIOR: BabricBehavior = BabricBehavior;
 
 pub(super) struct BabricBehavior;
-
-impl FlavorBehavior for BabricBehavior {}
 
 impl ProfileMergeBehavior for BabricBehavior {
     fn profile_replacement_family(&self, library_name: &str) -> Option<LibraryReplacementFamily> {

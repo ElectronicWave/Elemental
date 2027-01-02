@@ -26,7 +26,7 @@ impl<PL, PP> StorageParent for Storage<PL, PP> {
 #[derive(Debug, Clone)]
 pub struct Storage<L, P = ()> {
     pub path: PathBuf,
-    pub parent: P,
+    parent: P,
     pub layout: L,
 }
 

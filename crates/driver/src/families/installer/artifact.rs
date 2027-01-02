@@ -1,12 +1,11 @@
 use std::path::PathBuf;
 
-use elemental_core::storage::layout::Layoutable;
 use elemental_infra::SafeRelativePath;
 use elemental_infra::downloader::DownloadTask;
 
 use crate::{
     error::{Error, Result},
-    families::version_json::{GameStorage, VersionJsonRootResource},
+    families::version_json::{VersionJsonRootResource, VersionJsonRootStorage},
     maven::MavenCoordinate,
 };
 
@@ -50,7 +49,7 @@ pub fn installer_coordinate_file_name(notation: &str) -> Result<String> {
 }
 
 pub fn build_installer_artifact(
-    game_storage: &GameStorage,
+    root_storage: &(impl VersionJsonRootStorage + ?Sized),
     coordinate: String,
     url: String,
     library_relative_path: SafeRelativePath,
@@ -58,7 +57,7 @@ pub fn build_installer_artifact(
     Ok(InstallerArtifact {
         coordinate,
         url,
-        path: game_storage.try_get_resource(VersionJsonRootResource::Libraries(Some(
+        path: root_storage.try_get_root_resource(VersionJsonRootResource::Libraries(Some(
             library_relative_path,
         )))?,
         expected_size: None,

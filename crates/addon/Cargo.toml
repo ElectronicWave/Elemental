@@ -39,7 +39,13 @@ tls-native-vendored = [
     "reqwest?/native-tls-vendored",
 ]
 liteloader = ["elemental-driver/maven-xml", "dep:reqwest"]
-authlib-injector = ["elemental-core/yggdrasil-auth", "dep:hex", "dep:nidhogg", "dep:sha2", "nidhogg/authlib-injector"]
+authlib-injector = [
+    "elemental-core/yggdrasil-auth",
+    "dep:hex",
+    "dep:nidhogg",
+    "dep:sha2",
+    "nidhogg/authlib-injector",
+]
 authlib-injector-embed = ["authlib-injector", "nidhogg/authlib-injector-embed"]
 
 [dependencies]

@@ -10,7 +10,7 @@ use crate::{
 use super::{
     VersionJsonGameStorageExt,
     helpers::{instance_ready, instance_root, versions_root},
-    instance_names_in,
+    instance_names_in, instances_in,
 };
 
 #[async_trait]
@@ -83,9 +83,11 @@ where
         Self::Layout: Clone,
         VL: VersionJsonInstanceLayout + Clone,
     {
-        self.instance_names(&version_layout)?
-            .into_iter()
-            .map(|name| self.instance(name, version_layout.clone()))
-            .collect()
+        let root = versions_root(self)?;
+        if !root.exists() {
+            return Ok(Vec::new());
+        }
+
+        instances_in(self, &root, &version_layout)
     }
 }

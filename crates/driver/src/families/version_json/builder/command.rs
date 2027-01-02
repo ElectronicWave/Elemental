@@ -1,19 +1,11 @@
-use elemental_core::storage::layout::Layoutable;
-use elemental_core::{
-    auth::credential::{Credential, CredentialKind},
-    launcher::command::LaunchCommand,
-};
-use elemental_schema::mojang::piston::PistonMetaData;
+use elemental_core::{launcher::command::LaunchCommand, storage::layout::Layoutable};
 
 use crate::{
     error::{Error, Result},
     families::version_json::{
-        VersionJsonInstanceResource,
-        classpath::{classpath_separator, join_classpath, resolve_classpath},
-        extensions::PistonMetaDataExt,
-        rules::VersionJsonRuleContext,
-        storage::VersionJsonMetadataStorageExt,
-        variables::UserType,
+        VersionJsonInstanceResource, classpath::resolve_classpath, extensions::PistonMetaDataExt,
+        rules::VersionJsonRuleContext, storage::VersionJsonMetadataStorageExt,
+        variables::LaunchContextPaths,
     },
 };
 
@@ -46,8 +38,17 @@ impl VersionJsonLaunchBuilder {
         }
         let paths = LaunchPaths::resolve(&self.version)?;
 
-        let credential = self.credential.clone();
-        self.apply_default_variables(&metadata, &credential, version_name, &paths);
+        self.inner.populate_launch_context(
+            &metadata,
+            &self.credential,
+            version_name,
+            LaunchContextPaths {
+                game_directory: &paths.game_directory,
+                assets_root: &paths.assets_root,
+                libraries_root: &paths.libraries_root,
+                natives_directory: &paths.natives_directory,
+            },
+        );
 
         let raw_jvm_arguments = metadata.jvm_arguments(&rule_context);
         let module_path_entries =
@@ -58,12 +59,7 @@ impl VersionJsonLaunchBuilder {
             &rule_context,
             &module_path_entries,
         )?;
-        self.inner.classpath = join_classpath(
-            classpath
-                .into_iter()
-                .map(|path| path.to_string_lossy().to_string())
-                .collect(),
-        );
+        self.inner.apply_classpath(classpath);
 
         let jvm_arguments = arguments::build_jvm_arguments(
             &self.version,
@@ -81,39 +77,5 @@ impl VersionJsonLaunchBuilder {
             game_arguments,
         )
         .with_cwd(paths.game_directory))
-    }
-
-    fn apply_default_variables(
-        &mut self,
-        metadata: &PistonMetaData,
-        credential: &Credential,
-        version_name: String,
-        paths: &LaunchPaths,
-    ) {
-        if self.inner.auth_player_name.is_empty() {
-            self.inner.auth_player_name = credential.username.clone();
-        }
-
-        self.inner.version_name = version_name;
-        self.inner.game_directory = paths.game_directory.to_string_lossy().to_string();
-        self.inner.assets_root = paths.assets_root.to_string_lossy().to_string();
-        self.inner.assets_index_name = metadata.assets.clone();
-        self.inner.auth_uuid = credential.uuid.clone();
-        self.inner.auth_access_token = credential.access_token.clone();
-        self.inner.user_type = match credential.kind {
-            CredentialKind::Legacy => UserType::Legacy,
-            CredentialKind::Mojang => UserType::Mojang,
-            CredentialKind::Msa => UserType::Msa,
-        };
-        if self.inner.clientid.is_empty() {
-            self.inner.clientid = credential.client_id.clone().unwrap_or_default();
-        }
-        if self.inner.auth_xuid.is_empty() {
-            self.inner.auth_xuid = credential.xuid.clone().unwrap_or_default();
-        }
-        self.inner.version_type = metadata.release_type.clone();
-        self.inner.library_directory = paths.libraries_root.to_string_lossy().to_string();
-        self.inner.classpath_separator = classpath_separator().to_owned();
-        self.inner.natives_directory = paths.natives_directory.to_string_lossy().to_string();
     }
 }

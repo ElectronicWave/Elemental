@@ -1,4 +1,4 @@
-use std::fmt::Debug;
+use std::{fmt::Debug, sync::Arc};
 
 use async_trait::async_trait;
 use elemental_core::minecraft::MinecraftVersionId;
@@ -7,10 +7,14 @@ use elemental_schema::{fabric::ProfileJson, mojang::piston::PistonMetaData};
 use crate::{
     descriptors::DriverDescriptor,
     error::Result,
-    families::version_json::{
-        InstanceStorage, PASSTHROUGH_PROFILE_BEHAVIOR, ResolvedVersionJsonInstance,
-        ResolvedVersionJsonMetadata, VanillaSource, VersionJsonDownloadStatus,
-        VersionJsonRemoteResolver, merge_profile_with_behavior, resolve_vanilla_metadata,
+    families::{
+        meta_loader::{MetaLoaderSource, MetaLoaderSpec},
+        version_json::{
+            InstanceStorage, PASSTHROUGH_PROFILE_BEHAVIOR, ResolvedVersionJsonInstance,
+            ResolvedVersionJsonMetadata, VanillaFallbackRemoteResolver, VanillaSource,
+            VersionJsonDownloadStatus, VersionJsonRemoteResolver, merge_profile_with_behavior,
+            resolve_vanilla_metadata,
+        },
     },
     inspect::{InstalledDriver, ProfiledDriverIdentity},
     loader_version::LoaderVersionId,
@@ -19,32 +23,18 @@ use crate::{
 use super::{Driver, InstanceProbe, PrepareRequest, ResolvedDriverPlan};
 
 #[async_trait]
-pub trait ProfiledVersionJsonFamily: Clone + Debug + Send + Sync + 'static {
-    type Source: Clone + Debug + Send + Sync + 'static;
-    type RemoteResolver: VersionJsonRemoteResolver + Clone + Send + Sync + 'static;
-
+pub trait ProfiledVersionJsonFamily: Debug + Send + Sync + 'static {
     fn descriptor(&self) -> DriverDescriptor;
 
     fn identity(&self) -> Option<ProfiledDriverIdentity> {
         None
     }
 
-    fn default_source(&self) -> Result<Self::Source>
-    where
-        Self::Source: Default,
-    {
-        Ok(Self::Source::default())
-    }
-
-    fn remote_resolver(
-        &self,
-        vanilla_source: &VanillaSource,
-        source: &Self::Source,
-    ) -> Self::RemoteResolver;
+    fn remote_resolver(&self, vanilla_source: &VanillaSource)
+    -> Box<dyn VersionJsonRemoteResolver>;
 
     async fn profile(
         &self,
-        source: &Self::Source,
         game_version: &MinecraftVersionId,
         loader_version: &LoaderVersionId,
     ) -> Result<ProfileJson>;
@@ -74,41 +64,71 @@ pub trait ProfiledVersionJsonFamily: Clone + Debug + Send + Sync + 'static {
     }
 }
 
-pub trait ProfiledVersionJsonFamilyExt: ProfiledVersionJsonFamily + Sized {
-    fn build_driver(self, source: Self::Source) -> ProfiledVersionJsonDriver<Self> {
-        ProfiledVersionJsonDriver::new(self, source)
+#[async_trait]
+impl ProfiledVersionJsonFamily for MetaLoaderSource {
+    fn descriptor(&self) -> DriverDescriptor {
+        self.spec().descriptor
     }
 
-    fn build_driver_with_defaults(self) -> Result<ProfiledVersionJsonDriver<Self>>
-    where
-        Self::Source: Default,
-    {
-        ProfiledVersionJsonDriver::with_defaults(self)
+    fn remote_resolver(
+        &self,
+        vanilla_source: &VanillaSource,
+    ) -> Box<dyn VersionJsonRemoteResolver> {
+        Box::new(VanillaFallbackRemoteResolver::for_origin_prefixes(
+            self.spec().family_name,
+            vanilla_source.endpoints().clone(),
+            self.endpoints().origin_endpoints(),
+        ))
+    }
+
+    async fn profile(
+        &self,
+        game_version: &MinecraftVersionId,
+        loader_version: &LoaderVersionId,
+    ) -> Result<ProfileJson> {
+        self.profile_json(game_version.as_str(), loader_version.as_str())
+            .await
+    }
+
+    fn merge_profile(
+        &self,
+        base_metadata: PistonMetaData,
+        profile: ProfileJson,
+    ) -> Result<PistonMetaData> {
+        self.spec().merge_profile(base_metadata, profile)
+    }
+
+    fn local_metadata_needs_refresh(
+        &self,
+        metadata: &PistonMetaData,
+        game_version: &MinecraftVersionId,
+        loader_version: &LoaderVersionId,
+    ) -> bool {
+        self.spec()
+            .local_metadata_needs_refresh(metadata, game_version, loader_version)
+    }
+
+    fn inspect_installed(&self, metadata: &PistonMetaData) -> Option<InstalledDriver> {
+        self.spec().inspect_installed(metadata)
     }
 }
 
-impl<F> ProfiledVersionJsonFamilyExt for F where F: ProfiledVersionJsonFamily {}
-
 #[derive(Debug, Clone)]
-pub struct ProfiledVersionJsonDriver<F>
-where
-    F: ProfiledVersionJsonFamily,
-{
-    family: F,
-    source: F::Source,
+pub struct ProfiledVersionJsonDriver {
+    family: Arc<dyn ProfiledVersionJsonFamily>,
     vanilla_source: VanillaSource,
 }
 
-impl<F> ProfiledVersionJsonDriver<F>
-where
-    F: ProfiledVersionJsonFamily,
-{
-    pub fn new(family: F, source: F::Source) -> Self {
+impl ProfiledVersionJsonDriver {
+    pub fn new(family: impl ProfiledVersionJsonFamily) -> Self {
         Self {
-            family,
-            source,
+            family: Arc::new(family),
             vanilla_source: VanillaSource::default(),
         }
+    }
+
+    pub fn for_meta_loader(spec: &'static MetaLoaderSpec) -> Self {
+        Self::new(MetaLoaderSource::official(spec))
     }
 
     pub fn with_vanilla_source(mut self, vanilla_source: VanillaSource) -> Self {
@@ -116,32 +136,15 @@ where
         self
     }
 
-    pub fn with_defaults(family: F) -> Result<Self>
-    where
-        F::Source: Default,
-    {
-        let source = family.default_source()?;
-        Ok(Self::new(family, source))
-    }
-
     pub fn descriptor(&self) -> DriverDescriptor {
         self.family.descriptor()
-    }
-
-    fn inspect_installed(&self, metadata: &PistonMetaData) -> Option<InstalledDriver> {
-        self.family.inspect_installed(metadata)
-    }
-
-    fn remote_resolver(&self) -> F::RemoteResolver {
-        self.family
-            .remote_resolver(&self.vanilla_source, &self.source)
     }
 
     async fn resolve_or_load(
         &self,
         instance: &InstanceStorage,
-        game_version: MinecraftVersionId,
-        loader_version: LoaderVersionId,
+        game_version: &MinecraftVersionId,
+        loader_version: &LoaderVersionId,
     ) -> Result<(
         ResolvedVersionJsonInstance,
         Option<VersionJsonDownloadStatus>,
@@ -149,8 +152,8 @@ where
         if let Some((resolved, status)) = try_load_downloaded_instance(instance)?
             && !self.family.local_metadata_needs_refresh(
                 &resolved.metadata,
-                &game_version,
-                &loader_version,
+                game_version,
+                loader_version,
             )
         {
             return Ok((resolved, Some(status)));
@@ -158,10 +161,7 @@ where
 
         let base_metadata =
             resolve_vanilla_metadata(&self.vanilla_source, game_version.as_str()).await?;
-        let profile = self
-            .family
-            .profile(&self.source, &game_version, &loader_version)
-            .await?;
+        let profile = self.family.profile(game_version, loader_version).await?;
         let metadata = self.family.merge_profile(base_metadata.metadata, profile)?;
         let resolved =
             ResolvedVersionJsonMetadata::new(metadata, base_metadata.asset_index_objects)
@@ -172,11 +172,7 @@ where
 }
 
 #[async_trait]
-impl<F> Driver for ProfiledVersionJsonDriver<F>
-where
-    F: ProfiledVersionJsonFamily,
-    F::Source: Sync,
-{
+impl Driver for ProfiledVersionJsonDriver {
     fn descriptor(&self) -> DriverDescriptor {
         ProfiledVersionJsonDriver::descriptor(self)
     }
@@ -186,21 +182,17 @@ where
             return Ok(None);
         };
 
-        Ok(self.inspect_installed(metadata))
+        Ok(self.family.inspect_installed(metadata))
     }
 
     async fn resolve(&self, request: &PrepareRequest<'_>) -> Result<ResolvedDriverPlan> {
         let loader_version = request.required_loader_version(self.descriptor())?;
         let (instance, download_status) = self
-            .resolve_or_load(
-                request.instance,
-                request.game_version.clone(),
-                loader_version.clone(),
-            )
+            .resolve_or_load(request.instance, request.game_version, loader_version)
             .await?;
         Ok(ResolvedDriverPlan {
             instance,
-            remote_resolver: Box::new(self.remote_resolver()),
+            remote_resolver: self.family.remote_resolver(&self.vanilla_source),
             download_status,
             installer: None,
         })

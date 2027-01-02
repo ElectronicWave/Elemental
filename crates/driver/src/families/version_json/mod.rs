@@ -9,7 +9,6 @@ pub mod profile;
 pub mod remote;
 pub mod resource;
 pub mod rules;
-mod source;
 pub mod storage;
 pub mod variables;
 
@@ -17,6 +16,7 @@ pub use extensions::{PistonMetaDataExt, PistonMetaLibrariesExt, parse_argument_s
 pub use layout::{
     BaseInstanceLayout, BaseRootLayout, GameStorage, InstanceStorage, SharedInstanceLayout,
     SharedRootLayout, UnisolatedInstanceLayout, VersionJsonInstanceLayout, VersionJsonRootLayout,
+    VersionJsonRootStorage,
 };
 pub use patch::{
     MetadataPatch, MetadataPatchStepDiff, NamedMetadataPatch, PatchMode, PatchTrace,
@@ -40,9 +40,6 @@ pub use remote::{
 pub use resource::{VersionJsonInstanceResource, VersionJsonRootResource};
 pub use rules::{
     OperatingSystemExt, PistonMetaRuleExt, PistonMetaRulesExt, VersionJsonRuleContext,
-};
-pub use source::{
-    LoaderMetaCatalog, LoaderMetaEndpoints, LoaderMetaSource, LoaderProfileEndpoints,
 };
 pub use storage::{
     VersionJsonAssetIndexStorageExt, VersionJsonGameStorageExt, VersionJsonMetadataStorageExt,

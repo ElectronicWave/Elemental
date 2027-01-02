@@ -4,7 +4,7 @@ use std::{
 };
 
 use anyhow::Result;
-use elemental::launcher::Launcher;
+use elemental::launcher::{Launcher, LauncherEnv};
 use inquire::Select;
 
 use crate::config::LaunchpadCommand;
@@ -45,13 +45,14 @@ impl LaunchpadAction {
     async fn execute(
         self,
         storage_root: PathBuf,
+        env: &LauncherEnv,
         launcher: &Launcher,
     ) -> Result<Option<LaunchpadCommand>> {
         match self {
-            Self::NewInstance => Ok(new_instance::prompt(storage_root, launcher)
+            Self::NewInstance => Ok(new_instance::prompt(storage_root, env, launcher)
                 .await?
                 .map(LaunchpadCommand::Launch)),
-            Self::InstalledInstance => installed::prompt(launcher).await,
+            Self::InstalledInstance => installed::prompt(env, launcher).await,
             Self::ListInstances => Ok(Some(LaunchpadCommand::ListInstances { storage_root })),
         }
     }
@@ -60,8 +61,10 @@ impl LaunchpadAction {
 pub async fn prompt_command(storage_root: PathBuf, local_only: bool) -> Result<LaunchpadCommand> {
     println!("Elemental launchpad interactive setup");
     println!("Storage root: {}", storage_root.display());
+    let env = LauncherEnv::default();
     let launcher = Launcher::builder()
         .storage_root(storage_root.clone())
+        .env(env.clone())
         .build();
 
     loop {
@@ -69,7 +72,10 @@ pub async fn prompt_command(storage_root: PathBuf, local_only: bool) -> Result<L
             return Ok(LaunchpadCommand::Exit);
         };
 
-        if let Some(command) = action.execute(storage_root.clone(), &launcher).await? {
+        if let Some(command) = action
+            .execute(storage_root.clone(), &env, &launcher)
+            .await?
+        {
             return Ok(command);
         }
     }

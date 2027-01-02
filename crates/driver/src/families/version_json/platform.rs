@@ -1,4 +1,18 @@
-use std::env::consts::{ARCH, OS};
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    env::consts::{ARCH, OS},
+};
+
+use elemental_schema::mojang::piston::{
+    PistonMetaLibraries, PistonMetaLibrariesDownloads, PistonMetaLibrariesDownloadsArtifact,
+    PistonMetaLibrariesSource,
+};
+
+use crate::{
+    error::{Error, Result},
+    maven::{MavenCoordinate, maven_library_downloads},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VersionJsonPlatform {
@@ -81,6 +95,110 @@ impl VersionJsonPlatform {
             "freebsd" => "linux",
             os => os,
         }
+    }
+
+    /// Resolves download descriptors for `library` targeting this platform.
+    pub fn library_downloads<'a>(
+        &self,
+        library: &'a PistonMetaLibraries,
+    ) -> Result<Cow<'a, PistonMetaLibrariesDownloads>> {
+        match &library.source {
+            PistonMetaLibrariesSource::Downloads { downloads, .. } => Ok(Cow::Borrowed(downloads)),
+            PistonMetaLibrariesSource::Maven {
+                url, sha1, size, ..
+            } => {
+                let repository_url =
+                    url.as_deref()
+                        .filter(|url| !url.is_empty())
+                        .ok_or_else(|| Error::MavenLibraryMissingSource {
+                            notation: library.name.clone(),
+                        })?;
+                let coordinate = MavenCoordinate::parse_labeled(&library.name, "maven library")?;
+
+                maven_library_downloads(
+                    &coordinate,
+                    repository_url,
+                    sha1.clone(),
+                    *size,
+                    library.natives.as_ref(),
+                    self.arch_bits(),
+                )
+                .map(Cow::Owned)
+            }
+        }
+    }
+
+    /// Resolves all downloadable artifacts (primary + native classifier) for `library` on this platform.
+    pub fn library_version_artifacts(
+        &self,
+        library: &PistonMetaLibraries,
+    ) -> Result<Vec<PistonMetaLibrariesDownloadsArtifact>> {
+        let downloads = self.library_downloads(library)?;
+        Ok(downloads
+            .artifact
+            .iter()
+            .chain(self.classifiers_native_artifact(&downloads, library.natives.as_ref()))
+            .cloned()
+            .collect())
+    }
+
+    /// Resolves native archive artifacts for `library` on this platform.
+    pub fn library_native_source_artifacts(
+        &self,
+        library: &PistonMetaLibraries,
+    ) -> Result<Vec<PistonMetaLibrariesDownloadsArtifact>> {
+        let downloads = self.library_downloads(library)?;
+        Ok(self
+            .classifiers_native_artifact(&downloads, library.natives.as_ref())
+            .into_iter()
+            .chain(self.native_artifact(&downloads))
+            .cloned()
+            .collect())
+    }
+
+    fn classifiers_native_artifact<'a>(
+        &self,
+        downloads: &'a PistonMetaLibrariesDownloads,
+        natives: Option<&HashMap<String, String>>,
+    ) -> Option<&'a PistonMetaLibrariesDownloadsArtifact> {
+        let classifiers = downloads.classifiers.as_ref()?;
+        let descriptors = self.native_descriptors();
+
+        if let Some(natives) = natives {
+            for descriptor in &descriptors {
+                let Some(classifier) = natives.get(descriptor) else {
+                    continue;
+                };
+                let classifier = classifier.replace("${arch}", self.arch_bits());
+                if let Some(artifact) = classifiers.get(&classifier) {
+                    return Some(artifact);
+                }
+            }
+        }
+
+        for descriptor in &descriptors {
+            if let Some(artifact) = classifiers.get(descriptor) {
+                return Some(artifact);
+            }
+        }
+
+        None
+    }
+
+    fn native_artifact<'a>(
+        &self,
+        downloads: &'a PistonMetaLibrariesDownloads,
+    ) -> Option<&'a PistonMetaLibrariesDownloadsArtifact> {
+        let artifact = downloads.artifact.as_ref()?;
+        if self
+            .native_os_names()
+            .iter()
+            .any(|os| artifact.path.ends_with(&format!("-natives-{os}.jar")))
+        {
+            return Some(artifact);
+        }
+
+        None
     }
 }
 

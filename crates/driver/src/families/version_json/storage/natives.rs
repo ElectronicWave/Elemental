@@ -54,9 +54,9 @@ pub(super) async fn extract_natives_with_metadata(
 ) -> Result<()> {
     let destination = storage.try_get_resource(VersionJsonInstanceResource::Natives)?;
     let rule_context = VersionJsonRuleContext::current();
-    std::fs::create_dir_all(&destination)?;
 
-    let extracted_files = extract_native_libraries(storage, metadata, &destination, &rule_context)?;
+    let extracted_files =
+        extract_native_libraries(storage, metadata, &destination, &rule_context).await?;
     record_natives_state(
         storage,
         metadata,
@@ -67,18 +67,23 @@ pub(super) async fn extract_natives_with_metadata(
     .await
 }
 
-fn extract_native_libraries(
+async fn extract_native_libraries(
     storage: &InstanceStorage,
     metadata: &PistonMetaData,
     destination: &Path,
     rule_context: &VersionJsonRuleContext,
 ) -> Result<Vec<String>> {
-    tokio::task::block_in_place(|| {
-        for source in native_library_sources(metadata, rule_context)? {
-            extract_native_library(storage, &source.artifact, destination, &source.exclude)?;
+    let sources = native_library_sources(metadata, rule_context)?;
+    let storage = storage.clone();
+    let destination = destination.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&destination)?;
+        for source in &sources {
+            extract_native_library(&storage, &source.artifact, &destination, &source.exclude)?;
         }
-        NativesDirectory::new(destination).binary_paths()
+        NativesDirectory::new(&destination).binary_paths()
     })
+    .await?
 }
 
 fn extract_native_library(

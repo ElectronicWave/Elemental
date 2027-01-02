@@ -147,7 +147,7 @@ impl Layout<Resource> for RootLayout {
         &self,
         root: &std::path::Path,
         _parent: Option<&std::path::Path>,
-        resource: Resource,
+        resource: &Resource,
     ) -> Option<std::path::PathBuf> {
         Some(match resource {
             Resource::Logs => root.join("logs"),

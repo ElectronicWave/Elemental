@@ -8,12 +8,8 @@ use elemental_addon::{
     remove_addon_from_instance, reorder_instance_addons, set_addon_patch_mode,
     set_instance_patch_mode, trace_instance_patches,
 };
-use elemental_core::{
-    auth::credential::Credential, http::SwappableClient, launcher::command::LaunchCommand,
-    runtime::RuntimeResolver,
-};
+use elemental_core::{auth::credential::Credential, launcher::command::LaunchCommand};
 use elemental_driver::families::version_json::{SharedInstanceLayout, SharedRootLayout};
-use elemental_infra::downloader::ElementalDownloader;
 
 use crate::{
     addon::AddonRegistry,
@@ -26,9 +22,13 @@ use crate::{
 };
 
 mod addons;
+mod builder;
+mod env;
 mod ops;
 mod scope;
 
+pub use builder::LauncherBuilder;
+pub use env::{LauncherEnv, LauncherEnvBuilder};
 pub use scope::ActionScope;
 
 use addons::detect_instance_addons;
@@ -37,12 +37,10 @@ use ops::LauncherServices;
 #[derive(Debug, Clone)]
 pub struct Launcher {
     storage_root: PathBuf,
-    http_client: SwappableClient,
-    downloader: ElementalDownloader,
+    env: LauncherEnv,
     root_layout: SharedRootLayout,
     instance_layout: SharedInstanceLayout,
     origins: DriverOrigins,
-    runtime_resolver: RuntimeResolver,
     drivers: DriverRegistry,
     addons: AddonRegistry,
 }
@@ -50,23 +48,19 @@ pub struct Launcher {
 impl Launcher {
     pub(crate) fn new(
         storage_root: PathBuf,
-        http_client: SwappableClient,
-        downloader: ElementalDownloader,
+        env: LauncherEnv,
         root_layout: SharedRootLayout,
         instance_layout: SharedInstanceLayout,
         origins: DriverOrigins,
-        runtime_resolver: RuntimeResolver,
     ) -> Self {
-        let drivers = DriverRegistry::new(http_client.clone());
-        let addons = AddonRegistry::new(http_client.clone(), &origins);
+        let drivers = DriverRegistry::new(env.http_client.clone());
+        let addons = AddonRegistry::new(env.http_client.clone(), &origins);
         Self {
             storage_root,
-            http_client,
-            downloader,
+            env,
             root_layout,
             instance_layout,
             origins,
-            runtime_resolver,
             drivers,
             addons,
         }
@@ -99,18 +93,9 @@ impl Launcher {
         &self.storage_root
     }
 
-    pub fn downloader(&self) -> &ElementalDownloader {
-        &self.downloader
-    }
-
-    /// Returns the shared [`SwappableClient`] used by built-in drivers,
-    /// catalogs, and the default downloader.
-    pub fn http_client(&self) -> &SwappableClient {
-        &self.http_client
-    }
-
-    pub fn runtime_resolver(&self) -> &RuntimeResolver {
-        &self.runtime_resolver
+    /// Returns the shared [`LauncherEnv`] (HTTP client, downloader, and runtime resolver).
+    pub fn env(&self) -> &LauncherEnv {
+        &self.env
     }
 
     pub async fn inspect_instances(&self) -> Result<InspectReport> {
@@ -134,7 +119,7 @@ impl Launcher {
 
     /// Starts a scoped execution context for preparing instances, installing addons, or launching.
     pub fn scope(&self) -> ActionScope<'_> {
-        ActionScope::new(self.services(), &self.downloader)
+        ActionScope::new(self.services(), &self.env.downloader)
     }
 
     /// Install or refresh an instance with a default download session.
@@ -272,7 +257,7 @@ impl Launcher {
             &self.root_layout,
             &self.instance_layout,
             &self.origins,
-            &self.runtime_resolver,
+            &self.env.runtime_resolver,
             &self.drivers,
             &self.addons,
         )

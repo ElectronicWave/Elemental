@@ -21,7 +21,7 @@ pub(crate) fn collect_releases(manifest: LiteLoaderManifest) -> Vec<LiteLoaderRe
         }
     }
 
-    releases.sort_by(|left, right| {
+    releases.sort_unstable_by(|left, right| {
         left.game_version
             .cmp(&right.game_version)
             .then(left.loader_version.cmp(&right.loader_version))
@@ -79,7 +79,7 @@ fn collect_builds_for_game(
         );
     }
 
-    builds.sort_by(|left, right| left.build.version.cmp(&right.build.version));
+    builds.sort_unstable_by(|left, right| left.build.version.cmp(&right.build.version));
 
     builds
 }

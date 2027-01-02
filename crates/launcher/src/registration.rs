@@ -33,9 +33,7 @@ use elemental_driver::driver::InstallerFamilyDriver;
     feature = "driver-quilt",
     feature = "driver-rift"
 ))]
-use elemental_driver::driver::{
-    ProfiledVersionJsonDriver, ProfiledVersionJsonFamily, ProfiledVersionJsonFamilyExt,
-};
+use elemental_driver::driver::ProfiledVersionJsonDriver;
 #[cfg(any(
     feature = "driver-forge",
     feature = "driver-cleanroom",
@@ -51,7 +49,9 @@ use elemental_driver::families::installer::{
     feature = "driver-babric",
     feature = "driver-quilt"
 ))]
-use elemental_driver::families::version_json::LoaderMetaSource;
+use elemental_driver::families::meta_loader::{
+    MetaLoaderCatalog, MetaLoaderEndpoints, MetaLoaderSource, MetaLoaderSpec,
+};
 use elemental_driver::{
     descriptors::VANILLA_DRIVER,
     driver::{Driver, DriverDescriptor},
@@ -66,15 +66,12 @@ use crate::{
 
 #[cfg(feature = "driver-cleanroom")]
 use elemental_driver::drivers::cleanroom::CLEANROOM_SPEC;
-#[cfg(any(
-    feature = "driver-fabric",
-    feature = "driver-legacyfabric",
-    feature = "driver-babric"
-))]
-use elemental_driver::drivers::fabric::{
-    driver::FabricDriverFamily,
-    source::{FabricEndpoints, FabricFlavor},
-};
+#[cfg(feature = "driver-babric")]
+use elemental_driver::drivers::fabric::BABRIC_SPEC;
+#[cfg(feature = "driver-fabric")]
+use elemental_driver::drivers::fabric::FABRIC_SPEC;
+#[cfg(feature = "driver-legacyfabric")]
+use elemental_driver::drivers::fabric::LEGACY_FABRIC_SPEC;
 #[cfg(feature = "driver-forge")]
 use elemental_driver::drivers::forge::FORGE_SPEC;
 #[cfg(feature = "driver-neoforge")]
@@ -82,15 +79,9 @@ use elemental_driver::drivers::neoforge::NEOFORGE_SPEC;
 #[cfg(feature = "driver-outlands")]
 use elemental_driver::drivers::outlands::OUTLANDS_SPEC;
 #[cfg(feature = "driver-quilt")]
-use elemental_driver::drivers::quilt::{
-    QuiltCatalog, driver::QuiltDriverFamily, source::QuiltEndpoints,
-};
+use elemental_driver::drivers::quilt::QUILT_SPEC;
 #[cfg(feature = "driver-rift")]
-use elemental_driver::drivers::rift::{
-    catalog::RiftCatalog,
-    driver::RiftDriverFamily,
-    source::{RiftEndpoints, RiftSource},
-};
+use elemental_driver::drivers::rift::{RiftCatalog, RiftEndpoints, RiftSource};
 use elemental_driver::drivers::vanilla::{catalog::VanillaCatalog, driver::VanillaDriver};
 
 /// A third-party driver added to a [`crate::Launcher`].
@@ -172,10 +163,10 @@ impl DriverRegistry {
             return Ok(registration.catalog.clone());
         }
 
-        builtin_registration(descriptor)
+        Ok(builtin_registration(descriptor)
             .ok_or_else(|| builtin_unsupported(descriptor))?
             .driver
-            .catalog(descriptor, &self.http_client)
+            .catalog(descriptor, &self.http_client))
     }
 
     pub(crate) fn driver(
@@ -197,7 +188,7 @@ impl DriverRegistry {
             descriptor,
             origins,
             &self.http_client,
-        )?))
+        )))
     }
 
     pub(crate) fn register(&mut self, registration: DriverRegistration) -> Result<()> {
@@ -223,27 +214,25 @@ pub(crate) struct BuiltinDriverRegistration {
     pub(crate) driver: BuiltinDriver,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(crate) enum BuiltinDriver {
     Vanilla,
     #[cfg(any(
         feature = "driver-fabric",
         feature = "driver-legacyfabric",
-        feature = "driver-babric"
+        feature = "driver-babric",
+        feature = "driver-quilt"
     ))]
-    Fabric(FabricFlavor),
-    #[cfg(feature = "driver-quilt")]
-    Quilt,
+    MetaLoader(&'static MetaLoaderSpec),
     #[cfg(feature = "driver-rift")]
     Rift,
-    #[cfg(feature = "driver-forge")]
-    Forge,
-    #[cfg(feature = "driver-cleanroom")]
-    Cleanroom,
-    #[cfg(feature = "driver-outlands")]
-    Outlands,
-    #[cfg(feature = "driver-neoforge")]
-    NeoForge,
+    #[cfg(any(
+        feature = "driver-forge",
+        feature = "driver-cleanroom",
+        feature = "driver-outlands",
+        feature = "driver-neoforge"
+    ))]
+    Installer(&'static MavenInstallerSpec),
 }
 
 impl BuiltinDriver {
@@ -251,8 +240,8 @@ impl BuiltinDriver {
         &self,
         descriptor: DriverDescriptor,
         http_client: &SwappableClient,
-    ) -> Result<DriverCatalog> {
-        Ok(match self {
+    ) -> DriverCatalog {
+        match self {
             Self::Vanilla => DriverCatalog::game_only(
                 descriptor,
                 VanillaCatalog::new(
@@ -263,19 +252,12 @@ impl BuiltinDriver {
             #[cfg(any(
                 feature = "driver-fabric",
                 feature = "driver-legacyfabric",
-                feature = "driver-babric"
+                feature = "driver-babric",
+                feature = "driver-quilt"
             ))]
-            Self::Fabric(flavor) => {
-                DriverCatalog::with_loader(descriptor, flavor.clone(), http_client)?
+            Self::MetaLoader(spec) => {
+                DriverCatalog::loader(descriptor, meta_loader_catalog(spec, http_client))
             }
-            #[cfg(feature = "driver-quilt")]
-            Self::Quilt => DriverCatalog::loader(
-                descriptor,
-                QuiltCatalog::new(
-                    LoaderMetaSource::new(QuiltEndpoints::default())
-                        .with_http_client(http_client.clone()),
-                ),
-            ),
             #[cfg(feature = "driver-rift")]
             Self::Rift => DriverCatalog::loader(
                 descriptor,
@@ -283,23 +265,16 @@ impl BuiltinDriver {
                     RiftSource::new(RiftEndpoints::default()).with_http_client(http_client.clone()),
                 ),
             ),
-            #[cfg(feature = "driver-forge")]
-            Self::Forge => {
-                DriverCatalog::loader(descriptor, installer_catalog(&FORGE_SPEC, http_client))
+            #[cfg(any(
+                feature = "driver-forge",
+                feature = "driver-cleanroom",
+                feature = "driver-outlands",
+                feature = "driver-neoforge"
+            ))]
+            Self::Installer(spec) => {
+                DriverCatalog::loader(descriptor, installer_catalog(spec, http_client))
             }
-            #[cfg(feature = "driver-cleanroom")]
-            Self::Cleanroom => {
-                DriverCatalog::loader(descriptor, installer_catalog(&CLEANROOM_SPEC, http_client))
-            }
-            #[cfg(feature = "driver-outlands")]
-            Self::Outlands => {
-                DriverCatalog::loader(descriptor, installer_catalog(&OUTLANDS_SPEC, http_client))
-            }
-            #[cfg(feature = "driver-neoforge")]
-            Self::NeoForge => {
-                DriverCatalog::loader(descriptor, installer_catalog(&NEOFORGE_SPEC, http_client))
-            }
-        })
+        }
     }
 
     pub(crate) fn build(
@@ -307,75 +282,74 @@ impl BuiltinDriver {
         descriptor: DriverDescriptor,
         origins: &DriverOrigins,
         http_client: &SwappableClient,
-    ) -> Result<Box<dyn Driver>> {
+    ) -> Box<dyn Driver> {
         let _ = descriptor;
         match self {
-            Self::Vanilla => Ok(Box::new(VanillaDriver::new(
-                origins.vanilla_source(http_client),
-            ))),
+            Self::Vanilla => Box::new(VanillaDriver::new(origins.vanilla_source(http_client))),
             #[cfg(any(
                 feature = "driver-fabric",
                 feature = "driver-legacyfabric",
-                feature = "driver-babric"
+                feature = "driver-babric",
+                feature = "driver-quilt"
             ))]
-            Self::Fabric(flavor) => {
-                let policy = origins.policy_for(descriptor);
-                let endpoints = FabricEndpoints::for_flavor_with_policy(flavor.clone(), &policy)?;
-                Ok(Box::new(profiled_driver(
-                    origins,
-                    http_client,
-                    FabricDriverFamily::new(flavor.clone()),
-                    LoaderMetaSource::new(endpoints).with_http_client(http_client.clone()),
-                )))
-            }
-            #[cfg(feature = "driver-quilt")]
-            Self::Quilt => {
-                let policy = origins.policy_for(descriptor);
-                Ok(Box::new(profiled_driver(
-                    origins,
-                    http_client,
-                    QuiltDriverFamily,
-                    LoaderMetaSource::new(QuiltEndpoints::new(policy))
-                        .with_http_client(http_client.clone()),
-                )))
-            }
+            Self::MetaLoader(spec) => Box::new(meta_loader_driver(origins, http_client, spec)),
             #[cfg(feature = "driver-rift")]
             Self::Rift => {
                 let policy = origins.policy_for(descriptor);
-                Ok(Box::new(profiled_driver(
-                    origins,
-                    http_client,
-                    RiftDriverFamily,
-                    RiftSource::new(RiftEndpoints::new(policy))
-                        .with_http_client(http_client.clone()),
-                )))
+                Box::new(
+                    ProfiledVersionJsonDriver::new(
+                        RiftSource::new(RiftEndpoints::new(policy))
+                            .with_http_client(http_client.clone()),
+                    )
+                    .with_vanilla_source(origins.vanilla_source(http_client)),
+                )
             }
-            #[cfg(feature = "driver-forge")]
-            Self::Forge => Ok(Box::new(installer_driver(
-                origins,
-                http_client,
-                &FORGE_SPEC,
-            ))),
-            #[cfg(feature = "driver-cleanroom")]
-            Self::Cleanroom => Ok(Box::new(installer_driver(
-                origins,
-                http_client,
-                &CLEANROOM_SPEC,
-            ))),
-            #[cfg(feature = "driver-outlands")]
-            Self::Outlands => Ok(Box::new(installer_driver(
-                origins,
-                http_client,
-                &OUTLANDS_SPEC,
-            ))),
-            #[cfg(feature = "driver-neoforge")]
-            Self::NeoForge => Ok(Box::new(installer_driver(
-                origins,
-                http_client,
-                &NEOFORGE_SPEC,
-            ))),
+            #[cfg(any(
+                feature = "driver-forge",
+                feature = "driver-cleanroom",
+                feature = "driver-outlands",
+                feature = "driver-neoforge"
+            ))]
+            Self::Installer(spec) => Box::new(installer_driver(origins, http_client, spec)),
         }
     }
+}
+
+#[cfg(any(
+    feature = "driver-fabric",
+    feature = "driver-legacyfabric",
+    feature = "driver-babric",
+    feature = "driver-quilt"
+))]
+fn meta_loader_catalog(
+    spec: &'static MetaLoaderSpec,
+    http_client: &SwappableClient,
+) -> MetaLoaderCatalog {
+    MetaLoaderCatalog::new(
+        MetaLoaderSource::new(MetaLoaderEndpoints::official(spec))
+            .with_http_client(http_client.clone()),
+    )
+}
+
+#[cfg(any(
+    feature = "driver-fabric",
+    feature = "driver-legacyfabric",
+    feature = "driver-babric",
+    feature = "driver-quilt"
+))]
+fn meta_loader_driver(
+    origins: &DriverOrigins,
+    http_client: &SwappableClient,
+    spec: &'static MetaLoaderSpec,
+) -> ProfiledVersionJsonDriver {
+    ProfiledVersionJsonDriver::new(
+        MetaLoaderSource::new(MetaLoaderEndpoints::new(
+            spec,
+            origins.policy_for(spec.descriptor()),
+        ))
+        .with_http_client(http_client.clone()),
+    )
+    .with_vanilla_source(origins.vanilla_source(http_client))
 }
 
 #[cfg(any(
@@ -392,27 +366,6 @@ fn installer_catalog(
         InstallerMavenSource::new(MavenEndpoints::official(spec))
             .with_http_client(http_client.clone()),
     )
-}
-
-#[cfg(any(
-    feature = "driver-fabric",
-    feature = "driver-legacyfabric",
-    feature = "driver-babric",
-    feature = "driver-quilt",
-    feature = "driver-rift"
-))]
-fn profiled_driver<F>(
-    origins: &DriverOrigins,
-    http_client: &SwappableClient,
-    family: F,
-    source: F::Source,
-) -> ProfiledVersionJsonDriver<F>
-where
-    F: ProfiledVersionJsonFamily,
-{
-    family
-        .build_driver(source)
-        .with_vanilla_source(origins.vanilla_source(http_client))
 }
 
 #[cfg(any(
@@ -441,22 +394,22 @@ pub(crate) const BUILTIN_DRIVERS: &[BuiltinDriverRegistration] = &[
     #[cfg(feature = "driver-fabric")]
     BuiltinDriverRegistration {
         descriptor: FABRIC_DRIVER,
-        driver: BuiltinDriver::Fabric(FabricFlavor::Fabric),
+        driver: BuiltinDriver::MetaLoader(&FABRIC_SPEC),
     },
     #[cfg(feature = "driver-legacyfabric")]
     BuiltinDriverRegistration {
         descriptor: LEGACY_FABRIC_DRIVER,
-        driver: BuiltinDriver::Fabric(FabricFlavor::LegacyFabric),
+        driver: BuiltinDriver::MetaLoader(&LEGACY_FABRIC_SPEC),
     },
     #[cfg(feature = "driver-babric")]
     BuiltinDriverRegistration {
         descriptor: BABRIC_DRIVER,
-        driver: BuiltinDriver::Fabric(FabricFlavor::Babric),
+        driver: BuiltinDriver::MetaLoader(&BABRIC_SPEC),
     },
     #[cfg(feature = "driver-quilt")]
     BuiltinDriverRegistration {
         descriptor: QUILT_DRIVER,
-        driver: BuiltinDriver::Quilt,
+        driver: BuiltinDriver::MetaLoader(&QUILT_SPEC),
     },
     #[cfg(feature = "driver-rift")]
     BuiltinDriverRegistration {
@@ -466,22 +419,22 @@ pub(crate) const BUILTIN_DRIVERS: &[BuiltinDriverRegistration] = &[
     #[cfg(feature = "driver-forge")]
     BuiltinDriverRegistration {
         descriptor: FORGE_DRIVER,
-        driver: BuiltinDriver::Forge,
+        driver: BuiltinDriver::Installer(&FORGE_SPEC),
     },
     #[cfg(feature = "driver-cleanroom")]
     BuiltinDriverRegistration {
         descriptor: CLEANROOM_DRIVER,
-        driver: BuiltinDriver::Cleanroom,
+        driver: BuiltinDriver::Installer(&CLEANROOM_SPEC),
     },
     #[cfg(feature = "driver-outlands")]
     BuiltinDriverRegistration {
         descriptor: OUTLANDS_DRIVER,
-        driver: BuiltinDriver::Outlands,
+        driver: BuiltinDriver::Installer(&OUTLANDS_SPEC),
     },
     #[cfg(feature = "driver-neoforge")]
     BuiltinDriverRegistration {
         descriptor: NEOFORGE_DRIVER,
-        driver: BuiltinDriver::NeoForge,
+        driver: BuiltinDriver::Installer(&NEOFORGE_SPEC),
     },
     BuiltinDriverRegistration {
         descriptor: VANILLA_DRIVER,

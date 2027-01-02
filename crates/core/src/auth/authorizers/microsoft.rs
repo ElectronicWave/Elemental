@@ -2,19 +2,8 @@ pub use crate::auth::accounts::microsoft::MICROSOFT_AUTHORIZER_ID;
 use crate::auth::accounts::microsoft::MicrosoftAccount;
 use crate::auth::authorizers::Authorizer;
 use crate::auth::error::{Error, Result};
-use crate::auth::protocol::microsoft::{
-    exchange_microsoft_token, map_http_client_error, token_url,
-};
+use crate::auth::protocol::microsoft::MicrosoftAuthClient;
 use crate::http::SwappableClient;
-use oauth2::basic::BasicClient;
-use oauth2::{
-    AuthUrl, ClientId, DeviceAuthorizationUrl, Scope, StandardDeviceAuthorizationResponse,
-    TokenResponse,
-};
-use oauth2_reqwest::ReqwestClient;
-
-const DEVICE_CODE_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
-const MSA_AUTHORIZE_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize";
 
 /// Result returned by [`MicrosoftAuthorizer::verification_handler`].
 pub type VerificationHandlerResult =
@@ -49,10 +38,10 @@ impl MicrosoftAuthorizer {
         self
     }
 
-    fn resolve_http_client(&self) -> Result<SwappableClient> {
+    fn auth_client(&self) -> Result<MicrosoftAuthClient> {
         match &self.http_client {
-            Some(client) => Ok(client.clone()),
-            None => SwappableClient::try_default().map_err(map_http_client_error),
+            Some(client) => Ok(MicrosoftAuthClient::new(client.clone())),
+            None => MicrosoftAuthClient::try_default(),
         }
     }
 }
@@ -61,45 +50,16 @@ impl Authorizer for MicrosoftAuthorizer {
     type Account = MicrosoftAccount;
 
     async fn authorize(&self) -> Result<Self::Account> {
-        let http_client = self.resolve_http_client()?;
-        let reqwest_client = ReqwestClient::from(http_client.no_redirect_client());
-        let client = BasicClient::new(ClientId::new(self.client_id.clone()))
-            .set_auth_uri(auth_url()?)
-            .set_token_uri(token_url()?)
-            .set_device_authorization_url(device_authorization_url()?);
-
-        let details: StandardDeviceAuthorizationResponse = client
-            .exchange_device_code()
-            .add_scope(Scope::new("XboxLive.signin offline_access".to_string()))
-            .request_async(&reqwest_client)
-            .await
-            .map_err(|source| Error::DeviceCodeRequest { source })?;
+        let client = self.auth_client()?;
+        let device = client.request_device_code(&self.client_id).await?;
 
         // Handle it outside to allow custom UX. A handler error aborts authorization.
-        (self.verification_handler)(
-            details.verification_uri().to_string(),
-            details.user_code().secret().to_string(),
-        )
-        .map_err(|source| Error::VerificationHandler { source })?;
+        (self.verification_handler)(device.verification_uri.clone(), device.user_code.clone())
+            .map_err(|source| Error::VerificationHandler { source })?;
 
-        let token = client
-            .exchange_device_access_token(&details)
-            .request_async(&reqwest_client, tokio::time::sleep, None)
-            .await
-            .map_err(|source| Error::DeviceTokenRequest { source })?;
-        let refresh_token = token
-            .refresh_token()
-            .ok_or(Error::MicrosoftRefreshTokenMissing)?
-            .secret()
-            .to_owned();
-
-        let session = exchange_microsoft_token(
-            http_client.client(),
-            token.access_token().secret(),
-            refresh_token,
-            None,
-        )
-        .await?;
+        let session = client
+            .exchange_device_code(&self.client_id, &device)
+            .await?;
 
         Ok(MicrosoftAccount::from_session(&self.client_id, session))
     }
@@ -111,18 +71,4 @@ impl Authorizer for MicrosoftAuthorizer {
     fn name() -> &'static str {
         "Microsoft"
     }
-}
-
-fn auth_url() -> Result<AuthUrl> {
-    AuthUrl::new(MSA_AUTHORIZE_URL.to_owned()).map_err(|source| Error::Endpoint {
-        endpoint: "authorize",
-        source,
-    })
-}
-
-fn device_authorization_url() -> Result<DeviceAuthorizationUrl> {
-    DeviceAuthorizationUrl::new(DEVICE_CODE_URL.to_owned()).map_err(|source| Error::Endpoint {
-        endpoint: "device authorization",
-        source,
-    })
 }

@@ -5,16 +5,12 @@ use elemental_core::auth::providers::microsoft::MicrosoftAccountProvider;
 #[cfg(feature = "yggdrasil-auth")]
 use elemental_core::auth::providers::yggdrasil::YggdrasilAccountProvider;
 use elemental_core::{
-    auth::{
-        accounts::Account,
-        providers::{
-            AccountProvider, TextureProvider, TypedAccountProvider, TypedTextureProvider,
-            offline::OfflineAccountProvider,
-        },
+    auth::providers::{
+        AccountProvider, TextureProvider, TypedAccountProvider, TypedTextureProvider,
+        offline::OfflineAccountProvider,
     },
     http::SwappableClient,
 };
-use serde::Serialize;
 
 #[derive(Clone)]
 struct RegisteredProvider {
@@ -106,21 +102,4 @@ impl Default for AccountRegistry {
     fn default() -> Self {
         Self::new(SwappableClient::default())
     }
-}
-
-struct SerializableAccount<'a>(&'a dyn Account);
-
-impl Serialize for SerializableAccount<'_> {
-    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        erased_serde::serialize(self.0, serializer)
-    }
-}
-
-pub(super) fn encode_account(
-    account: &dyn Account,
-) -> std::result::Result<String, serde_json::Error> {
-    serde_json::to_string(&SerializableAccount(account))
 }

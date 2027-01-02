@@ -236,7 +236,8 @@ async fn prepare_instance(
     } else {
         // Online preparation opens a session and reports progress.
         let session = launcher
-            .downloader()
+            .env()
+            .downloader
             .session(format!("prepare {}", config.instance_name))
             .open()
             .await?;

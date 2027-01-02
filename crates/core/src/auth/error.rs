@@ -1,14 +1,71 @@
 #[cfg(feature = "microsoft-auth")]
-pub type DeviceCodeRequestError = oauth2::RequestTokenError<
-    oauth2::HttpClientError<reqwest::Error>,
-    oauth2::basic::BasicErrorResponse,
->;
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum MicrosoftOAuthError {
+    #[error("HTTP request failed: {0}")]
+    Http(#[from] reqwest::Error),
+
+    #[error("HTTP status {status}: {body}")]
+    HttpStatus {
+        status: reqwest::StatusCode,
+        body: String,
+    },
+
+    #[error("decode Microsoft OAuth response failed: {0}")]
+    Decode(#[from] serde_json::Error),
+
+    #[error("Microsoft device authorization expired")]
+    ExpiredToken,
+
+    #[error("Microsoft authorization was denied")]
+    AccessDenied,
+
+    #[error("Microsoft OAuth error '{error}'{}", format_oauth_description(description.as_deref()))]
+    Provider {
+        error: String,
+        description: Option<String>,
+    },
+}
 
 #[cfg(feature = "microsoft-auth")]
-pub type DeviceTokenRequestError = oauth2::RequestTokenError<
-    oauth2::HttpClientError<reqwest::Error>,
-    oauth2::DeviceCodeErrorResponse,
->;
+fn format_oauth_description(description: Option<&str>) -> String {
+    match description {
+        Some(description) if !description.is_empty() => format!(": {description}"),
+        _ => String::new(),
+    }
+}
+
+#[cfg(feature = "microsoft-auth")]
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum MinecraftExchangeError {
+    #[error("HTTP request failed: {0}")]
+    Http(#[from] reqwest::Error),
+
+    #[error("HTTP status {status}: {body}")]
+    HttpStatus {
+        status: reqwest::StatusCode,
+        body: String,
+    },
+
+    #[error("decode Minecraft authentication response failed: {0}")]
+    Decode(#[from] serde_json::Error),
+
+    #[error("Microsoft account has no Xbox Live profile")]
+    NoXbox,
+
+    #[error("minor account must be added to a Microsoft family")]
+    AddToFamily,
+
+    #[error("Xbox Live authentication failed with error code {code}")]
+    XboxLive { code: u32 },
+
+    #[error("Xbox Live response is missing required claims")]
+    MissingClaims,
+
+    #[error("Minecraft authentication response returned an empty access token")]
+    EmptyAccessToken,
+}
 
 #[cfg(feature = "microsoft-auth")]
 #[derive(Debug, thiserror::Error)]
@@ -34,39 +91,31 @@ pub enum Error {
     },
 
     #[cfg(feature = "microsoft-auth")]
-    #[error("parse {endpoint} endpoint failed")]
-    Endpoint {
-        endpoint: &'static str,
-        #[source]
-        source: oauth2::url::ParseError,
-    },
-
-    #[cfg(feature = "microsoft-auth")]
     #[error("request device code failed")]
     DeviceCodeRequest {
         #[source]
-        source: DeviceCodeRequestError,
+        source: MicrosoftOAuthError,
     },
 
     #[cfg(feature = "microsoft-auth")]
     #[error("request device access token failed")]
     DeviceTokenRequest {
         #[source]
-        source: DeviceTokenRequestError,
+        source: MicrosoftOAuthError,
     },
 
     #[cfg(feature = "microsoft-auth")]
     #[error("refresh Microsoft access token failed")]
     RefreshTokenRequest {
         #[source]
-        source: DeviceCodeRequestError,
+        source: MicrosoftOAuthError,
     },
 
     #[cfg(feature = "microsoft-auth")]
     #[error("exchange Microsoft token for Minecraft token failed")]
     MinecraftExchange {
         #[source]
-        source: minecraft_msa_auth::MinecraftAuthorizationError<reqwest::Error>,
+        source: MinecraftExchangeError,
     },
 
     #[cfg(feature = "microsoft-auth")]
@@ -102,7 +151,13 @@ pub enum Error {
     #[error("decode Minecraft profile response failed")]
     ProfileDecode {
         #[source]
-        source: reqwest::Error,
+        source: serde_json::Error,
+    },
+
+    #[error("encode account failed")]
+    AccountEncode {
+        #[source]
+        source: serde_json::Error,
     },
 
     #[error("texture operation '{operation}' is not supported for this account")]

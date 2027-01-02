@@ -68,7 +68,7 @@ impl Layout<VersionJsonInstanceResource> for HostUnisolatedLayout {
         &self,
         root: &Path,
         parent: Option<&Path>,
-        resource: VersionJsonInstanceResource,
+        resource: &VersionJsonInstanceResource,
     ) -> Option<PathBuf> {
         UnisolatedInstanceLayout.get_resource(root, parent, resource)
     }
@@ -79,9 +79,9 @@ impl Layout<HostResource> for HostUnisolatedLayout {
         &self,
         root: &Path,
         parent: Option<&Path>,
-        resource: HostResource,
+        resource: &HostResource,
     ) -> Option<PathBuf> {
-        let game_dir = self.get_resource(root, parent, VersionJsonInstanceResource::GameDir)?;
+        let game_dir = self.get_resource(root, parent, &VersionJsonInstanceResource::GameDir)?;
         match resource {
             HostResource::Screenshots => Some(game_dir.join("screenshots")),
             HostResource::Mods => Some(game_dir.join("mods")),

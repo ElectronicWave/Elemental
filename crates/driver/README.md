@@ -69,18 +69,12 @@ Legacy Fabric and Babric:
 use elemental_core::minecraft::MinecraftVersionId;
 use elemental_driver::{
     catalog::LoaderVersionCatalog,
-    drivers::fabric::{
-        catalog::FabricCatalog,
-        source::{FabricEndpoints, FabricFlavor},
-    },
-    families::version_json::LoaderMetaSource,
+    drivers::fabric::FabricFlavor,
 };
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let catalog = FabricCatalog::new(LoaderMetaSource::new(
-        FabricEndpoints::for_flavor(FabricFlavor::LegacyFabric)?,
-    ));
+    let catalog = FabricFlavor::LegacyFabric.catalog();
     let game_version = MinecraftVersionId::from("1.12.2");
     let releases = catalog.loader_versions(&game_version).await?;
     println!("{} Legacy Fabric loader versions", releases.len());
@@ -88,29 +82,21 @@ async fn main() -> anyhow::Result<()> {
 }
 ```
 
-Forge-family catalogs use their `Default` endpoint configuration:
+Forge-family catalogs use their spec constructors:
 
 ```rust
 use elemental_core::minecraft::MinecraftVersionId;
 use elemental_driver::{
     catalog::LoaderVersionCatalog,
-    drivers::{
-        cleanroom::CleanroomCatalog,
-        forge::ForgeCatalog,
-        neoforge::NeoForgeCatalog,
-    },
+    drivers::{cleanroom, forge, neoforge},
 };
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let game_version = MinecraftVersionId::from("1.20.1");
-    let forge = ForgeCatalog::with_defaults()
-        .loader_versions(&game_version)
-        .await?;
-    let neoforge = NeoForgeCatalog::with_defaults()
-        .loader_versions(&game_version)
-        .await?;
-    let cleanroom = CleanroomCatalog::with_defaults()
+    let forge = forge::catalog().loader_versions(&game_version).await?;
+    let neoforge = neoforge::catalog().loader_versions(&game_version).await?;
+    let cleanroom = cleanroom::catalog()
         .loader_versions(&MinecraftVersionId::from("1.12.2"))
         .await?;
 
@@ -148,44 +134,77 @@ All remote endpoints are typed. Use the endpoint constructors when only the base
 URLs change, or implement `Origin` when you need a new endpoint family.
 
 ```rust
-use elemental_driver::drivers::fabric::{
-    driver::FabricDriverFamily,
-    source::{FabricEndpointOverrides, FabricFlavor},
+use elemental_driver::{
+    driver::ProfiledVersionJsonDriver,
+    drivers::fabric::FABRIC_SPEC,
+    families::meta_loader::{MetaLoaderEndpoints, MetaLoaderSource},
 };
 
-let driver = FabricDriverFamily::new(FabricFlavor::Fabric)
-    .new_driver_with_overrides(FabricEndpointOverrides {
-        meta_origin: "https://meta.example.com".to_owned(),
-        maven_origin: "https://maven.example.com".to_owned(),
-    })?;
+let endpoints = MetaLoaderEndpoints::with_overrides(
+    &FABRIC_SPEC,
+    "https://meta.example.com".to_owned(),
+    "https://maven.example.com".to_owned(),
+)?;
+let driver = ProfiledVersionJsonDriver::new(MetaLoaderSource::new(endpoints));
 ```
 
-`build_driver(source)` constructs the driver with the official Vanilla source.
-For a complete Vanilla mirror, use `VanillaEndpoints::mirror(...)`, wrap it in
-`VanillaSource::new(...)`, then call `.with_vanilla_source(...)`.
+`ProfiledVersionJsonDriver::new(...)` constructs the driver with the official
+Vanilla source. For a complete Vanilla mirror, use `VanillaEndpoints::mirror(...)`,
+wrap it in `VanillaSource::new(...)`, then call `.with_vanilla_source(...)`.
 
-### Add a profiled loader
+### Add a Meta-API loader
 
-Profiled loaders merge a loader profile with the base Vanilla metadata. Implement
-`ProfiledVersionJsonFamily` and provide:
+Fabric/Quilt-style Meta API loaders are purely data-driven via `MetaLoaderSpec`:
 
-- a `DriverDescriptor`;
-- a `Source` that fetches the profile;
-- a `RemoteResolver` for loader and Vanilla URLs;
-- an optional `ProfiledDriverIdentity` for local-instance detection;
-- `profile()` to fetch loader metadata.
+```rust
+use elemental_driver::{
+    descriptors::DriverDescriptor,
+    driver::ProfiledVersionJsonDriver,
+    families::{
+        meta_loader::{MetaLoaderCatalog, MetaLoaderSpec},
+        version_json::PASSTHROUGH_PROFILE_BEHAVIOR,
+    },
+    inspect::LibraryPrefixSet,
+};
 
-The default `merge_profile()` is suitable for Fabric-like pass-through profiles.
-Override it when the loader changes libraries or arguments.
+const MY_DRIVER: DriverDescriptor = DriverDescriptor {
+    id: "myloader",
+    name: "MyLoader",
+};
+const MY_ORIGINS: &[&str] = &["https://meta.example.com", "https://maven.example.com"];
+const MY_LIBRARIES: LibraryPrefixSet = LibraryPrefixSet::new(&["com.example:myloader:"]);
+
+pub const MY_SPEC: MetaLoaderSpec = MetaLoaderSpec {
+    descriptor: MY_DRIVER,
+    family_name: "myloader",
+    api_version: "v2",
+    meta_origin: "https://meta.example.com",
+    maven_origin: "https://maven.example.com",
+    known_origins: MY_ORIGINS,
+    profile_id_prefix: "myloader-",
+    loader_libraries: MY_LIBRARIES,
+    merge_behavior: &PASSTHROUGH_PROFILE_BEHAVIOR,
+    metadata_filter: None,
+};
+
+let driver = ProfiledVersionJsonDriver::for_meta_loader(&MY_SPEC);
+let catalog = MetaLoaderCatalog::for_spec(&MY_SPEC);
+```
+
+### Add a custom profiled loader
+
+When a loader merges a `ProfileJson` with base Vanilla metadata using a custom
+remote protocol (like Rift), implement `ProfiledVersionJsonFamily` on your
+source and wrap it in the non-generic `ProfiledVersionJsonDriver`:
 
 ```rust
 use async_trait::async_trait;
 use elemental_core::minecraft::MinecraftVersionId;
 use elemental_driver::{
-    driver::{DriverDescriptor, ProfiledVersionJsonFamily, ProfiledVersionJsonFamilyExt},
+    driver::{DriverDescriptor, ProfiledVersionJsonDriver, ProfiledVersionJsonFamily},
     drivers::vanilla::source::VanillaSource,
     error::Result,
-    families::version_json::{LoaderMetaSource, VanillaFallbackRemoteResolver},
+    families::version_json::{VanillaFallbackRemoteResolver, VersionJsonRemoteResolver},
     inspect::{LibraryPrefixSet, ProfileIdPattern, ProfiledDriverIdentity},
     loader_version::LoaderVersionId,
 };
@@ -204,18 +223,11 @@ const MY_IDENTITY: ProfiledDriverIdentity = ProfiledDriverIdentity::new(
     ProfileIdPattern::new("-myloader-"),
 );
 
-// MyEndpoints implements LoaderMetaEndpoints + UpstreamUrlRewriter + Default.
-type MySource = LoaderMetaSource<MyEndpoints>;
-type MyResolver = VanillaFallbackRemoteResolver<MyEndpoints>;
-
-#[derive(Debug, Clone, Copy, Default)]
-struct MyFamily;
+#[derive(Debug, Clone)]
+struct MySource { /* HTTP client + endpoints */ }
 
 #[async_trait]
-impl ProfiledVersionJsonFamily for MyFamily {
-    type Source = MySource;
-    type RemoteResolver = MyResolver;
-
+impl ProfiledVersionJsonFamily for MySource {
     fn descriptor(&self) -> DriverDescriptor {
         MY_DRIVER
     }
@@ -227,61 +239,47 @@ impl ProfiledVersionJsonFamily for MyFamily {
     fn remote_resolver(
         &self,
         vanilla_source: &VanillaSource,
-        source: &Self::Source,
-    ) -> Self::RemoteResolver {
-        VanillaFallbackRemoteResolver::new(
+    ) -> Box<dyn VersionJsonRemoteResolver> {
+        Box::new(VanillaFallbackRemoteResolver::for_known_origins(
             "myloader",
             vanilla_source.endpoints().clone(),
-            source.endpoints().clone(),
-        )
+            self.origin_endpoints(),
+        ))
     }
 
     async fn profile(
         &self,
-        source: &Self::Source,
         game_version: &MinecraftVersionId,
         loader_version: &LoaderVersionId,
     ) -> Result<ProfileJson> {
-        source
-            .profile_json(game_version.as_str(), loader_version.as_str())
+        self.fetch_profile_json(game_version.as_str(), loader_version.as_str())
             .await
     }
 }
 
-let driver = MyFamily.build_driver(source);
+let driver = ProfiledVersionJsonDriver::new(source);
 ```
 
-`MyEndpoints` must implement `LoaderMetaEndpoints` and `UpstreamUrlRewriter`.
-Construct the source explicitly and call
-`build_driver(source).with_vanilla_source(...)`. Use
+For non-standard upstream URL rewrites, implement `UpstreamUrlRewriter` and pass
+it to `VanillaFallbackRemoteResolver::new(...)`. Use
 `ProfileIdPattern::loader_prefixed(...)` when the installed profile id is
 `<loader-prefix><version>` instead of `<game>-<loader>-<version>`.
 
 ### Add an installer loader
 
-For Maven-published installers, implement `MavenSpec` for the coordinate and
-release parsing, then implement `InstallerFamily` with the source, endpoint
-types, inspection identity, family name, and loader-version prefix. The usual
-aliases are:
+For Maven-published installers, declare a static `MavenInstallerSpec` and pass
+it to the non-generic installer types:
 
 ```rust
-type MyEndpoints = MavenEndpoints<MySpec>;
-type MySource = InstallerMavenSource<MyEndpoints>;
-type MyDriver = InstallerFamilyDriver<MyFamily>;
-type MyCatalog = InstallerMavenCatalog<MyEndpoints>;
+let endpoints = MavenEndpoints::official(&MY_SPEC);
+let source = InstallerMavenSource::official(&MY_SPEC);
+let driver = InstallerFamilyDriver::for_spec(&MY_SPEC);
+let catalog = InstallerMavenCatalog::for_spec(&MY_SPEC);
 ```
 
-For a loader that replaces the runtime of an old Minecraft version, implement
-`RetroFuturaCatalog` instead and use the shared RetroFutura aliases:
-
-```rust
-type MyDriver = RetroFuturaDriver<MyRetroFutura>;
-type MyCatalog = RetroFuturaReleaseCatalog<MyRetroFutura>;
-```
-
-This is the same declaration used by Cleanroom and Outlands. It keeps base game
-metadata, installer state, and launch handling shared instead of duplicating a
-legacy-runtime driver.
+For a loader that replaces the runtime of an old Minecraft version, build a
+`MavenInstallerSpec` with `retrofutura_spec(RetroFuturaLine { ... })` (the same
+declaration used by Cleanroom and Outlands).
 
 ### Add a fully custom driver
 
@@ -289,13 +287,9 @@ If a loader does not fit any shared family, implement `Driver` directly:
 
 ```rust
 use async_trait::async_trait;
-use elemental_core::storage::{Storage, layout::Layout};
 use elemental_driver::{
-    driver::{Driver, DriverDescriptor, InstanceProbe, InstalledDriver, PrepareRequest},
+    driver::{Driver, DriverDescriptor, InstanceProbe, InstalledDriver, PrepareRequest, ResolvedDriverPlan},
     error::Result,
-    families::version_json::{
-        PreparedVersionJsonInstance, VersionJsonInstanceLayout, VersionJsonRootLayout,
-    },
 };
 
 const MY_DRIVER: DriverDescriptor = DriverDescriptor {
@@ -306,16 +300,13 @@ const MY_DRIVER: DriverDescriptor = DriverDescriptor {
 struct MyDriver;
 
 #[async_trait]
-impl<L: Layout, VL: Layout> Driver<L, VL> for MyDriver {
+impl Driver for MyDriver {
     fn descriptor(&self) -> DriverDescriptor {
         MY_DRIVER
     }
 
-    async fn inspect(
-        &self,
-        probe: &InstanceProbe,
-    ) -> Result<Option<InstalledDriver>> {
-        let Some(metadata) = &probe.metadata else {
+    async fn inspect(&self, probe: &InstanceProbe) -> Result<Option<InstalledDriver>> {
+        let Some(_metadata) = &probe.metadata else {
             return Ok(None);
         };
 
@@ -323,27 +314,8 @@ impl<L: Layout, VL: Layout> Driver<L, VL> for MyDriver {
         Ok(None)
     }
 
-    async fn prepare(
-        &self,
-        request: &PrepareRequest<'_, L, VL>,
-    ) -> Result<PreparedVersionJsonInstance<L, VL>>
-    where
-        L: VersionJsonRootLayout + Clone,
-        VL: VersionJsonInstanceLayout + Clone,
-    {
-        // Resolve metadata, submit downloads through request.session, and
-        // return the prepared version.
-        todo!()
-    }
-
-    async fn load_prepared(
-        &self,
-        instance: &Storage<VL, Storage<L>>,
-    ) -> Result<PreparedVersionJsonInstance<L, VL>>
-    where
-        L: VersionJsonRootLayout + Clone,
-        VL: VersionJsonInstanceLayout + Clone,
-    {
+    async fn resolve(&self, _request: &PrepareRequest<'_>) -> Result<ResolvedDriverPlan> {
+        // Resolve metadata and remote resolver; Driver::prepare executes the plan.
         todo!()
     }
 }
@@ -365,7 +337,7 @@ exposing a custom driver through the high-level launcher requires adding a
 | `descriptors` | Stable driver identifiers and display names |
 | `driver` | `DriverDescriptor`, `InstalledDriver`, `InstanceProbe`, `InstalledInstance`, shared driver adapters, and the `Driver` trait |
 | `drivers` | Per-loader catalogs, sources, drivers, configs, and prepared state |
-| `families` | Shared version JSON (`LoaderMetaCatalog`), installer (`InstallerMavenCatalog`), processor, and RetroFutura implementation families |
+| `families` | Shared version JSON, Meta-API (`MetaLoaderCatalog`), installer (`InstallerMavenCatalog`), processor, and RetroFutura implementation families |
 | `inspect` | Installed-driver metadata, library markers, and profile identity patterns |
 | `loader_version` | The typed `LoaderVersionId` |
 | `url` | `Origin` and `OriginPolicy` primitives |
@@ -380,9 +352,8 @@ loader releases for one game version. `LoaderRelease` carries the typed game and
 loader versions plus optional upstream metadata such as stability, channel, and
 publication time.
 
-`LoaderMetaCatalog` handles Fabric-style metadata APIs.
-`InstallerMavenCatalog` handles installer-driven Maven metadata and uses each
-endpoint's `release()` parser.
+`MetaLoaderCatalog` handles Fabric/Quilt-style Meta APIs from a static `MetaLoaderSpec`.
+`InstallerMavenCatalog` handles installer-driven Maven metadata from a static `MavenInstallerSpec`.
 
 > [!NOTE]
 > NeoForge game versions are inferred from the loader version naming. The
@@ -395,7 +366,7 @@ Every remote family declares typed origins. `OriginPolicy` rewrites upstream
 URLs to configured overrides without changing the rest of the metadata.
 
 - `VanillaEndpoints::mirror(...)` overrides all five Mojang origins at once.
-- Fabric-family endpoints support `for_flavor(...)` and explicit overrides.
+- Meta-API endpoints (`MetaLoaderEndpoints`) support `OriginPolicy` and explicit overrides via `with_overrides(...)`.
 - Installer-driven sources expose Maven and installer endpoints.
 
 This keeps mirror support in the source layer instead of spreading URL logic

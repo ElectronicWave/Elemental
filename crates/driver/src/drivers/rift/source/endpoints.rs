@@ -1,6 +1,6 @@
 use crate::{
     error::Result,
-    url::{Origin, OriginPolicy},
+    url::{Origin, OriginEndpoints, OriginPolicy},
 };
 
 const KNOWN_RIFT_ORIGINS: &[&str] = &[
@@ -63,6 +63,10 @@ impl RiftEndpoints {
 
     pub fn official() -> Self {
         Self::new(OriginPolicy::default())
+    }
+
+    pub fn origin_endpoints(&self) -> OriginEndpoints {
+        OriginEndpoints::new(KNOWN_RIFT_ORIGINS, self.origin_policy.clone())
     }
 
     pub fn releases_url(&self) -> Result<String> {

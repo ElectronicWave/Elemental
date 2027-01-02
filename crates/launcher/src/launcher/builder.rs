@@ -2,16 +2,15 @@ use std::{fmt, path::PathBuf};
 
 use elemental_core::{
     http::{HttpClientConfig, SwappableClient},
-    runtime::{RuntimeResolver, provider::RuntimeProviderList, providers::default_providers},
+    runtime::{RuntimeResolver, provider::RuntimeProviderList},
 };
 use elemental_driver::families::version_json::{
     SharedInstanceLayout, SharedRootLayout, VersionJsonInstanceLayout, VersionJsonRootLayout,
 };
 use elemental_infra::downloader::ElementalDownloader;
 
-use crate::{
-    error::Result, launcher::Launcher, origin::DriverOrigins, registration::DriverRegistration,
-};
+use super::{Launcher, LauncherEnv, LauncherEnvBuilder};
+use crate::{error::Result, origin::DriverOrigins, registration::DriverRegistration};
 
 impl Launcher {
     pub fn builder() -> LauncherBuilder {
@@ -21,24 +20,22 @@ impl Launcher {
 
 pub struct LauncherBuilder {
     storage_root: PathBuf,
-    http_client: Option<SwappableClient>,
-    downloader: Option<ElementalDownloader>,
+    env: Option<LauncherEnv>,
+    env_builder: LauncherEnvBuilder,
     root_layout: SharedRootLayout,
     instance_layout: SharedInstanceLayout,
     origins: DriverOrigins,
-    runtime_providers: RuntimeProviderList,
 }
 
 impl fmt::Debug for LauncherBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LauncherBuilder")
             .field("storage_root", &self.storage_root)
-            .field("http_client", &self.http_client)
-            .field("downloader", &self.downloader)
+            .field("env", &self.env)
+            .field("env_builder", &self.env_builder)
             .field("root_layout", &self.root_layout)
             .field("instance_layout", &self.instance_layout)
             .field("origins", &self.origins)
-            .field("runtime_providers", &self.runtime_providers.len())
             .finish()
     }
 }
@@ -47,12 +44,11 @@ impl Default for LauncherBuilder {
     fn default() -> Self {
         Self {
             storage_root: PathBuf::from(".minecraft"),
-            http_client: None,
-            downloader: None,
+            env: None,
+            env_builder: LauncherEnvBuilder::new(),
             root_layout: SharedRootLayout::default(),
             instance_layout: SharedInstanceLayout::default(),
             origins: DriverOrigins::default(),
-            runtime_providers: default_providers(),
         }
     }
 }
@@ -67,25 +63,37 @@ impl LauncherBuilder {
         self
     }
 
+    /// Attaches a pre-built shared [`LauncherEnv`] to this launcher.
+    pub fn env(mut self, env: LauncherEnv) -> Self {
+        self.env = Some(env);
+        self
+    }
+
     /// Sets the shared [`SwappableClient`] distributed to built-in drivers,
     /// catalogs, and the default downloader.
     pub fn http_client(mut self, http_client: SwappableClient) -> Self {
-        self.http_client = Some(http_client);
+        self.env_builder = self.env_builder.http_client(http_client);
         self
     }
 
     /// Builds a [`SwappableClient`] from `config` and attaches it to this builder.
-    pub fn http_client_config(self, config: HttpClientConfig) -> Result<Self> {
-        Ok(self.http_client(SwappableClient::new(config)?))
+    pub fn http_client_config(mut self, config: HttpClientConfig) -> Result<Self> {
+        self.env_builder = self.env_builder.http_client_config(config)?;
+        Ok(self)
     }
 
     pub fn downloader(mut self, downloader: ElementalDownloader) -> Self {
-        self.downloader = Some(downloader);
+        self.env_builder = self.env_builder.downloader(downloader);
+        self
+    }
+
+    pub fn runtime_resolver(mut self, runtime_resolver: RuntimeResolver) -> Self {
+        self.env_builder = self.env_builder.runtime_resolver(runtime_resolver);
         self
     }
 
     pub fn runtime_providers(mut self, runtime_providers: RuntimeProviderList) -> Self {
-        self.runtime_providers = runtime_providers;
+        self.env_builder = self.env_builder.runtime_providers(runtime_providers);
         self
     }
 
@@ -114,24 +122,13 @@ impl LauncherBuilder {
     }
 
     pub fn build(self) -> Launcher {
-        let http_client = self.http_client.unwrap_or_else(|| {
-            SwappableClient::try_default().expect("default HTTP client configuration must be valid")
-        });
-        let downloader = self.downloader.unwrap_or_else(|| {
-            ElementalDownloader::builder()
-                .http_client(http_client.clone())
-                .build()
-                .expect("default downloader builder must be valid")
-        });
-
+        let env = self.env.unwrap_or_else(|| self.env_builder.build());
         Launcher::new(
             self.storage_root,
-            http_client,
-            downloader,
+            env,
             self.root_layout,
             self.instance_layout,
             self.origins,
-            RuntimeResolver::new(self.runtime_providers),
         )
     }
 

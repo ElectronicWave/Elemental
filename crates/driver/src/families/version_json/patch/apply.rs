@@ -208,7 +208,7 @@ fn order_patches(patches: &[NamedMetadataPatch]) -> Result<Vec<&NamedMetadataPat
     let mut ordered = Vec::with_capacity(n);
 
     while !ready.is_empty() {
-        ready.sort_by_key(|&idx| (patches[idx].patch.priority, idx));
+        ready.sort_unstable_by_key(|&idx| (patches[idx].patch.priority, idx));
         let next = ready.remove(0);
         ordered.push(&patches[next]);
 

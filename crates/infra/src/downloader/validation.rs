@@ -1,7 +1,6 @@
-use std::path::Path;
+use std::{io::Read, path::Path};
 
 use sha1::{Digest, Sha1};
-use tokio::{fs::File, io::AsyncReadExt};
 
 use super::task::{DownloadTask, validate_sha1};
 use crate::error::{Error, Result};
@@ -81,17 +80,27 @@ impl DownloadValidation {
         StreamingValidator::new(self.clone())
     }
 
-    pub async fn validate_file(&self, path: &Path) -> Result<()> {
+    pub async fn matches(&self, path: &Path) -> Result<bool> {
+        if !self.is_enabled() {
+            return Ok(false);
+        }
+
+        let validation = self.clone();
+        let path = path.to_path_buf();
+        tokio::task::spawn_blocking(move || validation.matches_blocking(&path)).await?
+    }
+
+    fn validate_file_blocking(&self, path: &Path) -> Result<()> {
         if !self.is_enabled() {
             return Ok(());
         }
 
-        let mut file = File::open(path).await?;
+        let mut file = std::fs::File::open(path)?;
         let mut validator = self.streaming();
         let mut buffer = [0u8; VALIDATION_BUFFER_SIZE];
 
         loop {
-            let read = file.read(&mut buffer).await?;
+            let read = file.read(&mut buffer)?;
             if read == 0 {
                 break;
             }
@@ -102,12 +111,8 @@ impl DownloadValidation {
         validator.finish(path)
     }
 
-    pub async fn matches(&self, path: &Path) -> Result<bool> {
-        if !self.is_enabled() {
-            return Ok(false);
-        }
-
-        let metadata = match tokio::fs::metadata(path).await {
+    fn matches_blocking(&self, path: &Path) -> Result<bool> {
+        let metadata = match std::fs::metadata(path) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
             Err(error) => return Err(error.into()),
@@ -123,7 +128,7 @@ impl DownloadValidation {
             return Ok(true);
         }
 
-        match self.validate_file(path).await {
+        match self.validate_file_blocking(path) {
             Ok(()) => Ok(true),
             Err(Error::SizeMismatch { .. } | Error::Sha1Mismatch { .. }) => Ok(false),
             Err(error) => Err(error),

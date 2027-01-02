@@ -1,8 +1,30 @@
 use std::path::Path;
 
 use crate::error::Result;
-use elemental_infra::jar::JarFile;
+use elemental_infra::jar::{JarFile, OpenedJar};
 use serde::de::DeserializeOwned;
+
+pub struct OpenedInstallerArchive<'a, 'b> {
+    jar: &'a mut OpenedJar<'b>,
+}
+
+impl OpenedInstallerArchive<'_, '_> {
+    pub fn read_bytes(&mut self, name: &str) -> Result<Vec<u8>> {
+        Ok(self.jar.by_name_bytes(normalize_entry_name(name))?)
+    }
+
+    pub fn read_json<T>(&mut self, name: &str) -> Result<T>
+    where
+        T: DeserializeOwned,
+    {
+        Ok(serde_json::from_slice(&self.read_bytes(name)?)?)
+    }
+
+    pub fn extract_maven_artifacts(&mut self, dest: &Path) -> Result<()> {
+        self.jar.extract_prefixed_blocking("maven", dest)?;
+        Ok(())
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct InstallerArchive<P: AsRef<Path>> {
@@ -14,6 +36,19 @@ impl<P: AsRef<Path>> InstallerArchive<P> {
         Self {
             jar: JarFile::new(path),
         }
+    }
+
+    pub fn with_open_blocking<T>(
+        &self,
+        operation: impl FnOnce(&mut OpenedInstallerArchive<'_, '_>) -> Result<T>,
+    ) -> Result<T> {
+        let mut outcome: Option<Result<T>> = None;
+        self.jar.with_open_blocking(|jar| {
+            let mut opened = OpenedInstallerArchive { jar };
+            outcome = Some(operation(&mut opened));
+            Ok(())
+        })?;
+        outcome.expect("installer archive callback always runs")
     }
 
     pub fn read_bytes(&self, name: &str) -> Result<Vec<u8>> {
